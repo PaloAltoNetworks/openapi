@@ -4187,6 +4187,10 @@ paths:
         in: query
         schema:
           type: string
+      - in: query
+        name: tags
+        schema:
+          type: string
       responses:
         '200':
           description: ''
@@ -4500,6 +4504,10 @@ paths:
         schema:
           type: string
           maxLength: 255
+      - in: query
+        name: tags
+        schema:
+          type: string
       responses:
         '200':
           description: ''
@@ -16719,6 +16727,11 @@ components:
           type: string
         description:
           type: string
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
         object:
           type: string
           enum:
@@ -19143,6 +19156,11 @@ components:
               type: object
               additionalProperties: true
           additionalProperties: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
         url:
           type: string
           format: uri
@@ -19192,6 +19210,11 @@ components:
           format: date-time
         configurations:
           type: object
+          nullable: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
           nullable: true
         global_workspace_access:
           type: object
@@ -19260,6 +19283,11 @@ components:
           - interactive
         configurations:
           type: object
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -19311,6 +19339,11 @@ components:
               type: object
               additionalProperties: true
           additionalProperties: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
         url:
           type: string
           format: uri
@@ -19565,6 +19598,11 @@ components:
           type: string
           nullable: true
           maxLength: 500
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
         mcp_integration_id:
           type: string
         slug:
@@ -19594,6 +19632,11 @@ components:
           type: string
         description:
           type: string
+          nullable: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
           nullable: true
         created_at:
           type: string
@@ -19635,6 +19678,11 @@ components:
           type: string
         description:
           type: string
+          nullable: true
+        tags:
+          type: object
+          additionalProperties:
+            type: string
           nullable: true
         status:
           type: string
@@ -19689,6 +19737,11 @@ components:
           type: string
           nullable: true
           maxLength: 500
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+          nullable: true
     McpServerTestResponse:
       type: object
       properties:
