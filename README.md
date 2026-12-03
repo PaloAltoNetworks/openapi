@@ -515,7 +515,7 @@ everything upstream merged up to `adfd74b` — the Anthropic integration and its
 WIF/OAuth auth, integration tags, the deployment and workspace analytics
 filters, three analytics groups, Egress Allowlist (admin), Access Policies
 (control plane), the Anthropic Messages API (gateway), and the
-`createThreadMessage` rename. Each carries its source commit in its commit
+`createThreadMessage` rename. On 2026-12-04, everything up to `57ddb9a`: nullable string-map `tags` on MCP integrations and MCP servers (create, update, detail and list schemas), a `tags` filter on `GET /mcp-integrations` and `GET /mcp-servers`, and `tags` on `IntegrationList`. The two other upstream commits in that range fix code samples, which this specification does not carry. Each carries its source commit in its commit
 message and, in `_project/planes.yaml`, in its `how`. What came over is
 Portkey's shape, as unverified against the Prisma AIRS API as the rest.
 
