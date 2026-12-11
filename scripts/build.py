@@ -51,6 +51,7 @@ from typing import NamedTuple
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import changelog  # noqa: E402
 import hrefs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -611,14 +612,13 @@ def build(dry_run: bool = False, do_drops: bool = False,
         check_drops(spec, drops)
 
     # --- info -------------------------------------------------------------
-    # 3.0.0 is pinned, not inherited. This specification does not describe the
-    # same API the base did: 61 operations are gone, there is one way to
-    # authenticate where there were five, and the base URLs are different.
+    # info.version is read from root VERSION so there is one source of truth
+    # across the published specification, CHANGELOG.md, and GitHub Releases.
     # Contact, license and terms are absent because they are assertions about
     # this API's governance that nothing here supports.
     spec["info"] = {
         "title": "Prisma AIRS AI Gateway API",
-        "version": "3.0.0",
+        "version": changelog.read_version(),
         "description": "",
     }
 

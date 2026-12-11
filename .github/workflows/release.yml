@@ -1,0 +1,112 @@
+name: Release
+
+# On push to main, verify VERSION / CHANGELOG.md / openapi.yaml info.version
+# consistency and, if v<VERSION> does not already exist as a GitHub Release,
+# tag v<VERSION> and publish a GitHub Release with that version's CHANGELOG.md
+# section plus openapi.yaml attached.
+#
+# Idempotent: re-running or pushing chore commits that do not bump VERSION
+# leaves existing releases untouched.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changelog:
+    name: Version and changelog check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run changelog validator unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Check VERSION, CHANGELOG.md, and openapi.yaml info.version
+        run: python scripts/changelog.py check
+
+      - name: Require version bump when spec or overlay files change
+        if: github.event_name == 'pull_request'
+        run: python scripts/changelog.py bumped "origin/${{ github.base_ref }}"
+
+      - name: Determine release state
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="v${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Not on main (${{ github.ref }}); skipping release publication."
+          elif gh release view "$tag" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "${tag} is already released; nothing to publish."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Ready to publish ${tag}."
+          fi
+
+  release:
+    name: Publish GitHub Release
+    needs: changelog
+    if: github.ref == 'refs/heads/main' && needs.changelog.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.changelog.outputs.version }}
+      TAG: ${{ needs.changelog.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Verify specification before releasing
+        run: |
+          python scripts/check.py
+          python scripts/build.py --check
+
+      - name: Extract release notes and publish GitHub Release
+        run: |
+          python scripts/changelog.py notes "$VERSION" > release-notes.md
+          gh release create "$TAG" \
+            --latest \
+            --title "$TAG" \
+            --notes-file release-notes.md \
+            --target "$GITHUB_SHA" \
+            openapi.yaml
