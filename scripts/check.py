@@ -23,6 +23,7 @@ from jsonpath_ng.ext import parse
 from openapi_spec_validator import validate as validate_spec
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import changelog  # noqa: E402
 import hrefs  # noqa: E402
 from apply_overlay import apply  # noqa: E402
 from build import (  # noqa: E402
@@ -544,11 +545,29 @@ def check_servers(spec) -> None:
         print(f"          {count:4}  {url}")
 
 
+def check_version_and_changelog(spec) -> None:
+    """VERSION matches openapi.yaml info.version and the top CHANGELOG.md section."""
+    spec_version = str((spec.get("info") or {}).get("version", ""))
+    problems, releases, version = changelog.validate_version_and_changelog(
+        spec_version=spec_version
+    )
+    if problems:
+        fail("version & changelog", f"{len(problems)} problem(s)")
+        for problem in problems:
+            print(f"          {problem}")
+        return
+    report(
+        "version & changelog",
+        f"VERSION {version} matches info.version and CHANGELOG.md ({len(releases)} release(s))",
+    )
+
+
 def main() -> int:
     print(f"checking {SPEC.relative_to(ROOT)}\n")
     spec = yaml.safe_load(SPEC.read_text())
 
     check_spec_valid(spec)
+    check_version_and_changelog(spec)
     check_prose_came_from_the_overlay(spec)
     check_dropped_root_keys(spec)
     check_tags(spec)
