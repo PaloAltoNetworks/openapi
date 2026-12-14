@@ -25,11 +25,14 @@ plausible, wrong description is invisible and survives review.
 | `overlays/docs-prose.yaml` | Docs | Where `summary`, `description`, examples and tag prose are *written* | **Grounding gate** |
 | `tags-map.yaml` | Docs | Tag information architecture and naming | IA review |
 | `docs-navigation.json` | Docs | Generated `docs.json` navigation fragment | — |
-| `_project/servers.yaml` | Engineering | **The base URLs.** One place, all four planes | API review |
+| `_project/servers.yaml` | Engineering | **The base URLs.** One place, all five planes | API review |
 | `_project/planes.yaml` | Engineering | Which plane each path is on, and which tags may span two | API review |
 | `_project/hrefs.yaml` | Docs | **The published URL of every operation's page** | Docs migration |
 | `_project/drops.yaml` | Product | What is deliberately not shipped: tags, operations, parameters | Product |
+| `VERSION` | Docs | Single source of truth for `info.version` and GitHub Releases | Release check |
+| `CHANGELOG.md` | Docs | Release history, checked against `VERSION` and used for release notes | Release check |
 | `webhooks/*.schema.json` | Both | The KB sync contract, in both directions | Both |
+| `tests/` | Engineering | Unit tests for the build, overlay, href, changelog and webhook scripts | — |
 | `.spectral.yaml` | Both | Lint rules, including the grounding gate | — |
 | `.spectral-baseline.json` | — | Inherited defect counts. May shrink, never grow | — |
 | `build-report.txt` | — | Counts, and the gaps that want engineering | — |
@@ -51,7 +54,7 @@ empty, and it would have cost the whole gate the day one was written.
 
 The four decision files under `_project/` are the same idea applied to
 structure. Each
-holds a decision that would otherwise be spread across the document — sixty-odd
+holds a decision that would otherwise be spread across the document — 79
 `servers` blocks, nine tag groups' worth of operations, 207 page URLs — where
 it can be read, reviewed and changed in one place. `scripts/build.py` applies
 them back onto `openapi.yaml` and CI fails if the document and the decisions
@@ -205,6 +208,7 @@ tops the overlay up with empty stubs for anything new.
 violated:
 
 - `openapi.yaml` is a valid OpenAPI document
+- **`VERSION` matches `info.version` and the top `CHANGELOG.md` section**
 - **every prose field in `openapi.yaml` is what the overlay produces** — strip
   the prose, reapply the overlay, and the result has to be the document again.
   Anything typed in directly fails, because the overlay does not put it back
@@ -331,8 +335,15 @@ Bidirectional and webhook-driven. Polling is the backstop, not the mechanism.
 | Direction | Trigger | Workflow | Effect |
 |---|---|---|---|
 | spec → KB | push to `main` touching `openapi.yaml` or `overlays/` | `notify-kb.yml` | POSTs `spec.changed`; the KB marks cited claims for review |
+| spec → KB (changelog) | PR merged to `main` (or `workflow_dispatch`) | `kb-changelog-check.yml` | Builds a `POST /v1/write/ingest_source` request for changed operations and uploads it as the `kb-changelog-check` artifact for the KB side to pull |
 | KB → spec | `repository_dispatch`, type `kb-claims-changed` | `kb-drift.yml` | Runs the drift check, opens an issue |
 | backstop | weekly cron | `kb-drift.yml` | Catches a missed webhook |
+
+Three other workflows live under `.github/workflows/`:
+
+- `validate.yml` — runs `pytest -v tests/`, `scripts/check.py`, `scripts/build.py --check`, and `scripts/lint.py` against `.spectral-baseline.json` on every push to `main` and pull request, uploading `openapi.yaml` and the Spectral report as artifacts.
+- `breaking-changes.yml` — runs `oasdiff` on pull requests touching `openapi.yaml` and comments the breaking-change grading on the PR without blocking.
+- `release.yml` — checks `VERSION`, `CHANGELOG.md`, and `info.version` (requiring a version bump when spec or overlay files change on a PR), and on `main` tags `v<VERSION>` and publishes a GitHub Release with `openapi.yaml` attached when that tag does not yet exist.
 
 `scripts/emit_change_event.py` classifies what moved. The distinction that
 matters to the KB is `structure_changed` versus `prose_changed`: the shape
@@ -368,10 +379,14 @@ moved, and there is no authoritative side to fall back on — so it reports,
 exits non-zero, and a maintainer decides. Never automatically, never
 last-write-wins.
 
-Both workflows are inert until their secrets (`KB_WEBHOOK_URL`,
+`notify-kb.yml` and `kb-drift.yml` are inert until their secrets (`KB_WEBHOOK_URL`,
 `KB_WEBHOOK_TOKEN`, `KB_MANIFEST_URL`) exist, but not dormant: `notify-kb`
 builds and schema-validates the payload on every run, so the contract is
-exercised before the endpoint it talks to does.
+exercised before the endpoint it talks to does. `kb-changelog-check.yml` needs
+no secrets at all: because the KB is not reachable from GitHub, it uploads the
+ingest request as a 30-day artifact naming the merge commit and changed
+operation pointers (`source.panw-openapi-aigw`) for the KB side to pull and
+check against `changelog/enterprise.mdx` in `Portkey-AI/docs-core`.
 
 ## Naming
 
@@ -442,17 +457,18 @@ Two constraints on that entry, both learned the hard way:
   it a stream of live credentials from readers who copy the sample and forget to
   change the host. A reserved domain fails closed.
 
-### The four planes
+### The five planes
 
-One document, four base URLs, and which one an operation publishes is decided in
+One document, five planes (six hosts), and which one an operation publishes is decided in
 `_project/planes.yaml` rather than written next to the operation.
 
 | Plane | URL | Paths |
 |---|---|---|
-| `gateway` | `https://aigw.portkey.ai/v1` (+ the self-hosted entry) | 52 |
-| `control-plane` | `https://api.apps.paloaltonetworks.com/ai_gw/v2` | 51 |
-| `admin` | `https://api.apps.paloaltonetworks.com/ai_gw/admin/v2` | 14 |
+| `gateway` | `https://aigw.portkey.ai/v1` (+ the self-hosted entry) | 55 |
+| `control-plane` | `https://api.apps.paloaltonetworks.com/ai_gw/v2` | 56 |
+| `admin` | `https://api.apps.paloaltonetworks.com/ai_gw/admin/v2` | 16 |
 | `admin-in-path` | `https://api.apps.paloaltonetworks.com/ai_gw` | 4 |
+| `workspace` | `https://api.sase.paloaltonetworks.com/airs/workspace/v1` | 2 |
 
 The gateway is the root `servers` block, so its paths carry no override at all.
 Everything else gets a generated one, because OpenAPI gives a path no way to
@@ -551,7 +567,7 @@ wanted.
 - **No code samples.** Mintlify generates one per operation from the schema, and
   it dumps every property: `POST /chat/completions` renders all 24, `seed` and
   `logit_bias` included, because Mintlify does not use `required` to trim the
-  example. Hand-written cURL samples for all 203 operations are Phase 3 work.
+  example. Hand-written cURL samples for all 207 operations are Phase 3 work.
   Until then the generated sample is correct but verbose. cURL only is the
   intended end state — a single `x-codeSamples` entry suppresses the other
   language tabs, and other languages are a separate decision.
@@ -596,13 +612,13 @@ wanted.
   tokens.
 - **`organisation_id` is gone as a parameter but survives as a response
   field.** Engineering's instruction was scoped to parameters, and it was
-  followed to that scope. Fifteen component schemas still carry an
+  followed to that scope. Twenty component schemas still carry an
   `organisation_id` property, three of them with it in `required`. Whether
   those go too is a different question — removing a response field is a
   breaking change for anyone reading it, where removing a request parameter is
   not — and nobody has asked it. Wants engineering.
-- **The plane split is 39 decided and 82 inherited.** `_project/planes.yaml`
-  decides which of the four base URLs each path gets, and for 82 paths that call
+- **The plane split is 51 decided and 82 inherited.** `_project/planes.yaml`
+  decides which of the five planes each path gets, and for 82 paths that call
   was read off the base's own per-path server overrides and never independently
   verified. It is recorded per path in that file — `inherited` against a named
   decision — so the difference is readable there. Getting one wrong publishes a
