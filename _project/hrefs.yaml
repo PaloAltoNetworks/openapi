@@ -160,11 +160,11 @@ hrefs:
   DELETE /mcp-servers/{mcpServerId}/connections: /aigw/api-reference/mcp-servers/connections/mcp-server-connections-delete
   POST /logs: /aigw/api-reference/logs/post-logs
   GET /logs/{logId}: /aigw/api-reference/logs/get-logs-by-log-id
-  POST /api-keys/{sub-type}: /aigw/api-reference/api-keys/post-api-keys-by-sub-type
   GET /api-keys: /aigw/api-reference/api-keys/get-api-keys
   PUT /api-keys/{id}: /aigw/api-reference/api-keys/put-api-keys-by-id
   GET /api-keys/{id}: /aigw/api-reference/api-keys/get-api-keys-by-id
   DELETE /api-keys/{id}: /aigw/api-reference/api-keys/delete-api-keys-by-id
+  POST /api-keys/{id}: /aigw/api-reference/api-keys/post-api-keys-by-id
   POST /api-keys/{id}/rotate: /aigw/api-reference/api-keys/post-api-keys-by-id-rotate
   POST /policies/usage-limits: /aigw/api-reference/usage-limit-policies/create-usage-limits-policy
   GET /policies/usage-limits: /aigw/api-reference/usage-limit-policies/list-usage-limits-policies

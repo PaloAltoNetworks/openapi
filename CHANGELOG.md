@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.1 · 14 December 2026
+
+Proposed Gateway engineering sign-off bundle (OAS-26) resolving the six open spec confirmation items:
+
+- **API key create path collision (`OAS-16`).** Merged `POST /api-keys/{sub-type}` into `/api-keys/{id}` (retaining `enum: [user, service]` on the path parameter) so OpenAPI path templates no longer collide and Spectral `path-params` passes.
+- **Model pricing authentication (`OAS-12`).** Removed the inherited `security: []` override on `GET /model-configs/pricing/{provider}/{model}` so it uses the root `Authorization: Bearer` scheme alongside its required `workspace_id` parameter.
+- **Request-body `organisation_id` cleanup (`OAS-14`).** Removed optional `organisation_id` from the 7 create request-body schemas (`CreateApiKeyObject`, `CreateDeploymentRequest`, `CreateGuardrailRequest`, `CreateMcpIntegration`, `CreateRateLimitsPolicyRequest`, `CreateSecretReferenceRequest`, `CreateUsageLimitsPolicyRequest`); response schemas remain unchanged pending engineering confirmation.
+- **Engineering sign-off checklist (`OAS-01`, `OAS-13`, `OAS-17`).** Added `_project/gw-engineering-signoff.md` with explicit yes/no questions covering Deployments schemas, `Agent Integrations > Workspaces`, and the 2026-11-02 Portkey sync surfaces.
+
 ## 3.0.0 · 4 December 2026
 
 Baseline versioned release of the Prisma AIRS AI Gateway OpenAPI specification (`openapi.yaml`), establishing `VERSION` as the single source of truth for `info.version` and summarizing the specification changes shipped on `3.0.0`.

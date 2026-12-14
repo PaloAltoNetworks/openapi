@@ -6,7 +6,7 @@
 openapi: 3.0.0
 info:
   title: Prisma AIRS AI Gateway API
-  version: 3.0.0
+  version: 3.0.1
   description: ''
 servers:
 - url: https://aigw.portkey.ai/v1
@@ -4935,57 +4935,6 @@ paths:
         text_digest: ''
       x-mint:
         href: /aigw/api-reference/logs/get-logs-by-log-id
-  /api-keys/{sub-type}:
-    post:
-      tags:
-      - API Keys
-      parameters:
-      - name: sub-type
-        in: path
-        schema:
-          type: string
-          enum:
-          - user
-          - service
-        required: true
-      - $ref: '#/components/parameters/WorkspaceIdQuery'
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateApiKeyObject'
-      responses:
-        '200':
-          description: ''
-          headers:
-            Content-Type:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id:
-                    type: string
-                    format: uuid
-                  key:
-                    type: string
-                  object:
-                    type: string
-                    enum:
-                    - api-key
-      summary: ''
-      description: ''
-      x-airs-provenance:
-        claims: []
-        origin_kind: human
-        text_digest: ''
-      x-mint:
-        href: /aigw/api-reference/api-keys/post-api-keys-by-sub-type
-    servers:
-    - url: https://api.apps.paloaltonetworks.com/ai_gw/v2
-      description: Managed
   /api-keys:
     get:
       tags:
@@ -5118,6 +5067,53 @@ paths:
         text_digest: ''
       x-mint:
         href: /aigw/api-reference/api-keys/delete-api-keys-by-id
+    post:
+      tags:
+      - API Keys
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          enum:
+          - user
+          - service
+        required: true
+      - $ref: '#/components/parameters/WorkspaceIdQuery'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyObject'
+      responses:
+        '200':
+          description: ''
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  key:
+                    type: string
+                  object:
+                    type: string
+                    enum:
+                    - api-key
+      summary: ''
+      description: ''
+      x-airs-provenance:
+        claims: []
+        origin_kind: human
+        text_digest: ''
+      x-mint:
+        href: /aigw/api-reference/api-keys/post-api-keys-by-id
     servers:
     - url: https://api.apps.paloaltonetworks.com/ai_gw/v2
       description: Managed
@@ -7576,7 +7572,6 @@ paths:
       description: Managed
   /model-configs/pricing/{provider}/{model}:
     get:
-      security: []
       operationId: getModelPricing
       tags:
       - Model Pricing
@@ -16376,9 +16371,6 @@ components:
       - auth_config
       - secret_path
       properties:
-        organisation_id:
-          type: string
-          format: uuid
         name:
           type: string
           minLength: 1
@@ -17323,9 +17315,6 @@ components:
           type: string
         description:
           type: string
-        organisation_id:
-          type: string
-          format: uuid
         workspace_id:
           type: string
         user_id:
@@ -17509,9 +17498,6 @@ components:
           - mcp_tools
           default: llm
         workspace_id:
-          type: string
-          format: uuid
-        organisation_id:
           type: string
           format: uuid
         checks:
@@ -18798,9 +18784,6 @@ components:
           - weekly
         workspace_id:
           type: string
-        organisation_id:
-          type: string
-          format: uuid
     UpdateUsageLimitsPolicyRequest:
       type: object
       properties:
@@ -18884,9 +18867,6 @@ components:
           default: llm
         workspace_id:
           type: string
-        organisation_id:
-          type: string
-          format: uuid
     UpdateRateLimitsPolicyRequest:
       type: object
       properties:
@@ -19132,9 +19112,6 @@ components:
       - auth_type
       - transport
       properties:
-        organisation_id:
-          type: string
-          format: uuid
         workspace_id:
           type: string
           format: uuid
@@ -19985,9 +19962,6 @@ components:
       required:
       - name
       properties:
-        organisation_id:
-          type: string
-          format: uuid
         name:
           type: string
         slug:
