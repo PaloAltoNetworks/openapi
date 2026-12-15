@@ -16,23 +16,27 @@ so work can stop at any line.
 
 | | Base | Now |
 |---|---|---|
-| Paths | 151 | **121** |
-| Operations | 242 | **187** |
-| Components | 578 | **480** |
-| Tags | 52 | **42** |
-| Spectral findings | 193 | **114** |
-| Servers | — | **5 hosts across 70 blocks, 4 planes** |
-| Operations without `operationId` | — | **45** |
-| Docs URLs (`x-mint.href`) | — | **187, all unique** |
-| Written descriptions | — | **0, by design** |
-| `info.version` | — | **3.0.0** |
+| Paths | 151 | **132** |
+| Operations | 242 | **207** |
+| Components | 578 | **535** (486 schemas) |
+| Tags | 52 | **47** |
+| Spectral findings | 193 | **117** |
+| Servers | — | **6 hosts across 78 blocks, 5 planes** |
+| Operations without `operationId` | — | **48** |
+| Docs URLs (`x-mint.href`) | — | **207, all unique** (1 pinned) |
+| Written descriptions | — | **0 of 462 fields, by design** |
+| `info.version` | — | **3.0.1** (from `VERSION`) |
 
-All five hosts are generated from `_project/servers.yaml`: the managed and
-self-hosted gateways, and one entry each for the `control-plane`, `admin` and
-`admin-in-path` planes. Which plane a path is on is `_project/planes.yaml`. The
-114 Spectral findings are 64 `no-$ref-siblings`, 45 `operation-operationId`, 4
-`array-items` and 1 `operation-success-response` — unchanged by the 14
-operations Phase 2 added, all of which carry an `operationId`.
+All six hosts are generated from `_project/servers.yaml`: the managed and
+self-hosted gateways, and one entry each for the `control-plane`, `admin`,
+`admin-in-path` and `workspace` planes (1 root + 77 path overrides). Which
+plane a path is on is `_project/planes.yaml`. The 117 Spectral findings are
+64 `no-$ref-siblings`, 48 `operation-operationId`, 4 `array-items` and 1
+`operation-success-response` — `+3` `operation-operationId` from the three
+analytics group operations ported in PR #6 (`GET /analytics/groups/a2a`,
+`/mcp`, `/workspaces`), which carry no `operationId` upstream. Operations
+requiring no authentication: **0** (PR #13 removed `security: []` from
+`GET /model-configs/pricing/{provider}/{model}`).
 
 ---
 
@@ -478,17 +482,32 @@ path; an admin path with its block deleted; a gateway path given one; and a
 
 ---
 
+## Shipped since Phase 2 (PRs #3–#13) — **complete, 2026-09-18 – 2026-12-14**
+
+Work landed after Phase 2 closed, reconciled against `build-report.txt`:
+
+- [x] ~~**PR #3 & #4 (2026-09-18 / 2026-09-29)**~~ — dropped `{type}` from `POST /api-keys/{sub-type}`; ported `POST /decisions` (`Decisions`, gateway plane).
+- [x] ~~**PR #6 — Portkey 2026-11 sync & required `workspace_id` (2026-11-03)**~~ — required UUID `WorkspaceIdQuery` across workspace-scoped operations (decided by Vrushank 2026-11-02; live verification still open); ported Anthropic Messages API (`POST /messages`, `POST /messages/count_tokens`), Access Policies (`/policies/access*`), Egress Allowlist (`/egress-allowlist*`), Anthropic integration + OAuth/WIF auth + integration tags, deployment/workspace analytics filters + 3 analytics groups (`/analytics/groups/a2a`, `/mcp`, `/workspaces`, raising `operation-operationId` from 45 to 48), and `createThreadMessage` rename (href pinned).
+- [x] ~~**PR #7 — Workspace Service API (2026-11-03)**~~ — published `/workspaces` and `/workspaces/{id}` under `Workspaces` on a fifth plane (`workspace`, `https://api.sase.paloaltonetworks.com/airs/workspace/v1`), removing the inherited `Workspaces` / `Workspaces > Members` drops from `_project/drops.yaml`.
+- [x] ~~**PR #8 — KB changelog check workflow (2026-11-05)**~~ — added `.github/workflows/kb-changelog-check.yml` to build and upload a KB ingest request artifact for `changelog/enterprise.mdx` on merge to `main`.
+- [x] ~~**PR #9 — Portkey 2026-12 MCP tags port (2026-12-04)**~~ — ported nullable string-map `tags` onto MCP integration and MCP server create/update/detail/list schemas, `tags` query filters on `GET /mcp-integrations` and `GET /mcp-servers`, and `tags` on `IntegrationList` (Portkey-AI/openapi up to `57ddb9a`).
+- [x] ~~**PRs #10–#12 — Versioning, pytest suite, README catch-up (2026-12-11 – 2026-12-14)**~~ — added `VERSION`, `CHANGELOG.md`, `scripts/changelog.py`, and `.github/workflows/release.yml` (PR #10); pytest unit suite in `tests/` wired into `validate.yml` (PR #11); updated `README.md` for the 2026-12 port, 5 planes, and workflows (PR #12).
+- [x] ~~**PR #13 — Gateway engineering sign-off bundle `3.0.1` (2026-12-14)**~~ — merged `POST /api-keys/{sub-type}` into `/api-keys/{id}` (fixing `path-params` lint, `OAS-16`), removed `security: []` from `GET /model-configs/pricing/{provider}/{model}` (`OAS-12`, 0 unauthenticated operations in `build-report.txt`), removed optional `organisation_id` from the 7 create request-body schemas (`OAS-14`), and bundled the remaining yes/no confirmations into `_project/gw-engineering-signoff.md`.
+
+---
+
 ## Phase 3 — open
 
-*Was Phase 2. Renumbered 2026-09-15 when the admin plane took the slot; the
-contents and their findings are unchanged.*
+*Was Phase 2. Renumbered 2026-09-15 when the admin plane took the slot; refreshed
+against `build-report.txt` and PRs #6–#13.*
 
-- [ ] **Confirm the recovered Deployments shape with engineering** — carried in from Phase 2
+- [ ] **Engineering sign-off on `_project/gw-engineering-signoff.md`** — covers the 6 unconfirmed Gateway spec items in one pass: recovered Deployments shape (`OAS-01`), `Agent Integrations > Workspaces` (`OAS-13`), remaining `organisation_id` on 13 response schemas + 2 inline response objects (`OAS-14`), PR #6 ported Portkey shapes & plane assignments (`OAS-17`), plus confirming the proposed diffs in PR #13 for `/api-keys/{id}` (`OAS-16`) and `GET /model-configs/pricing/{provider}/{model}` auth (`OAS-12`)
+- [ ] **Live-verify `workspace_id` and Workspace Service** — confirm mandatory `WorkspaceIdQuery` against the control plane (missing `workspace_id` rejected, `include_all_workspaces=true` widens, `exclude_workspace_slugs` filters, and token-scope tension from PR #3) and verify `workspace` plane (`https://api.sase.paloaltonetworks.com/airs/workspace/v1`)
 - [ ] **Agent Integrations and Plugins** — named in the admin ask, absent from this document; they need an endpoint list before they can be classified
-- [ ] `operationId` on the **45** operations that lack one — first, because SDK generation depends on it and nothing else does
-- [ ] cURL `x-codeSamples` for all **187** operations (task 5)
-- [ ] `required` on the five request bodies (task 4) — a contract question for engineering
-- [ ] Descriptions, once KB access lands — the grounding gate is already built and empty by design
+- [ ] `operationId` on the **48** operations that lack one (listed in `build-report.txt`) — first, because SDK generation depends on it and nothing else does
+- [ ] cURL `x-codeSamples` for all **207** operations (task 5)
+- [ ] `required` on the **3** remaining request bodies (`POST /configs`, `PUT /configs/{slug}`, `PUT /providers/{slug}`; task 4) — a contract question for engineering
+- [ ] Descriptions for the **462** prose fields, once KB access lands — the grounding gate is already built and empty by design
 - [ ] Code samples in languages beyond cURL
 - [ ] Decide the JSON Schema constraint question: `default`, `maximum`, `minLength` are inherited unverified
 - [ ] Schemathesis against a credentialled non-prod endpoint, once one exists
@@ -497,7 +516,7 @@ contents and their findings are unchanged.*
 ### Request bodies that can generate a minimal sample
 
 *Was Phase 1 task 4.*
-- [x] ~~Re-count after the drops~~ — **5, not 13.** The other 8 were inside dropped groups
+- [x] ~~Re-count after the drops~~ — **3** remaining (`POST /admin/workspaces` and `PUT /admin/workspaces/{workspaceId}` were dropped in the 2026-09-15 engineering drop list; the replacement Workspace Service `/workspaces` endpoints carry `required`)
 - [ ] Fill in `required` — **not done, deliberately. See below.**
 
 `required` is a claim about the API contract, and there is nothing in this
@@ -507,26 +526,24 @@ same standard the grounding gate applies to prose — `required` is structural s
 the gate does not formally cover it, but "inventing them is not the same as
 recovering them" applies just as well.
 
-The five, with what a guess would look like:
+The three remaining, with what a guess would look like:
 
 | | Properties | A guess would say |
 |---|---|---|
 | `POST /configs` | name, config, workspace_id | `name`, `config` |
-| `POST /admin/workspaces` | name, description, defaults, users, usage_limits, rate_limits | `name` |
 | `PUT /configs/{slug}` | name, config, status | possibly none — partial update |
 | `PUT /providers/{slug}` | name, note, usage_limits, rate_limits, expires_at, reset_usage | possibly none — partial update |
-| `PUT /admin/workspaces/{workspaceId}` | name, description, defaults, usage_limits, rate_limits | possibly none — partial update |
 
-For the three `PUT`s, declaring nothing required may well be correct already:
+For the two `PUT`s, declaring nothing required may well be correct already:
 a partial update where every field is optional is a normal design. So this may
-be two fields to confirm, not five bodies to fill in.
+be two fields to confirm, not three bodies to fill in.
 
 **Moved out of Phase 1, 2026-09-15** — to what is now Phase 3. This task only existed to make a minimal
 generated sample possible, and the task 5 experiment showed Mintlify ignores
 `required` when generating one — so it cannot deliver what it was for, and it
 follows the code samples rather than standing ahead of them. It is still worth
 doing on its own merits, as a contract question: **engineering confirming the
-five**, or a decision to ship them as they are.
+three**, or a decision to ship them as they are.
 
 ### cURL code samples
 
@@ -535,7 +552,7 @@ five**, or a decision to ship them as they are.
 - [x] ~~Found and fixed a live bug~~ — see below
 - [x] ~~Answer: **it dumps all 24 properties and ignores `required`**~~
 - [x] ~~State the gap in the README so it does not read as an omission~~ — done, "Known gaps"
-- [ ] Hand-write `x-codeSamples` for all **187** operations
+- [ ] Hand-write `x-codeSamples` for all **207** operations
 - [ ] cURL only; a single entry suppresses the other language tabs
 - [ ] Samples live in `overlays/docs-prose.yaml` with `x-airs-provenance`
 
@@ -624,16 +641,19 @@ safe to leave — listed so it is not mistaken for something nobody noticed.
   defensible — the drops are recorded in `drops.yaml` and in commit history —
   but then task 1's intended audit trail does not exist, and that should be a
   decision rather than an oversight.
-- [ ] **Confirm the unauthenticated pricing endpoint** with engineering.
-  `GET /model-configs/pricing/{provider}/{model}` inherits `security: []`.
-  Preserved rather than reversed, because requiring auth is as much an
-  unverified claim as leaving it public. `check.py` prints it on every run.
+- [x] ~~**Confirm the unauthenticated pricing endpoint** with engineering.~~
+  Proposed fix shipped in PR #13 (`OAS-12`): removed `security: []` on
+  `GET /model-configs/pricing/{provider}/{model}` so it inherits root
+  `Authorization: Bearer` (`build-report.txt` now reports **0** operations
+  requiring no authentication). Final yes/no confirmation is tracked in
+  `_project/gw-engineering-signoff.md` (Q2).
 - [ ] **Resolve `Agent Integrations > Workspaces`.** Engineering named it as
   staying; no such tag exists here, and nothing is tagged "Agent" at all. Either
   their API has a capability the base did not, or it is `MCP Integrations >
-  Workspaces` under another name. Nothing to do either way — worth settling
-  before the next drop batch.
-- [ ] **`organisation_id` as a schema property.** Still on 15 component schemas,
-  3 with it in `required`. Out of scope for the parameter drop and not asked
-  for; dropping a response field breaks readers in a way dropping a request
-  parameter does not.
+  Workspaces` under another name. Tracked in `_project/gw-engineering-signoff.md`
+  (Q5 / `OAS-13`).
+- [ ] **`organisation_id` as a schema property.** PR #13 (`OAS-14`) removed
+  optional `organisation_id` from the 7 create request-body schemas; it remains
+  on **13** response schemas (3 with it in `required`) plus 2 inline response
+  objects (`GET /configs`, `GET /configs/{slug}/versions`), pending engineering
+  confirmation in `_project/gw-engineering-signoff.md` (Q3a/Q3b).
