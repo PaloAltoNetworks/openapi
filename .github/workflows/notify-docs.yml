@@ -1,0 +1,64 @@
+name: Notify docs of navigation changes
+
+# The spec -> docs edge of the KB <-> spec <-> docs loop.
+#
+# Portkey-AI/docs-core reads docs-navigation.json from this repository's main.
+# Its sync-api-nav.yml `check` job fails every docs-core pull request while
+# docs.json and that file disagree, and its `apply` job writes the fix and opens
+# a pull request. Before this, `apply` only ran on a daily 06:00 UTC schedule,
+# so a navigation change here could leave docs-core red for up to a day before
+# a fix PR was even attempted.
+#
+# This sends the `spec-updated` repository_dispatch that `apply` already listens
+# for, as soon as docs-navigation.json changes on main.
+#
+# Inert until DOCS_CORE_DISPATCH_TOKEN is set: a fine-grained token (or GitHub
+# App token) with Contents: read and write on Portkey-AI/docs-core, which is
+# what the repository dispatch API requires. Until then each run says so in its
+# summary and passes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs-navigation.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    # Job-level so the steps' `if:` can see it.
+    env:
+      DOCS_CORE_DISPATCH_TOKEN: ${{ secrets.DOCS_CORE_DISPATCH_TOKEN }}
+      TARGET: Portkey-AI/docs-core
+    steps:
+      - name: Send spec-updated to docs-core
+        if: ${{ env.DOCS_CORE_DISPATCH_TOKEN != '' }}
+        run: |
+          payload=$(jq -n \
+            --arg sha "$GITHUB_SHA" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{event_type: "spec-updated", client_payload: {sha: $sha, repository: $repo, run: $run}}')
+          code=$(curl -sS -o /tmp/response -w '%{http_code}' \
+            --retry 3 --retry-connrefused --max-time 30 \
+            -X POST "https://api.github.com/repos/$TARGET/dispatches" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            -H "Authorization: Bearer $DOCS_CORE_DISPATCH_TOKEN" \
+            --data "$payload")
+          echo "GitHub responded $code"
+          cat /tmp/response
+          # 204 is success. Anything else means docs-core's sync did not start.
+          [ "$code" = "204" ]
+          echo "Sent spec-updated for \`$GITHUB_SHA\` to $TARGET." >> "$GITHUB_STEP_SUMMARY"
+          echo "Its sync-api-nav \`apply\` job opens the docs.json pull request." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report that the dispatch was skipped
+        if: ${{ env.DOCS_CORE_DISPATCH_TOKEN == '' }}
+        run: |
+          echo "DOCS_CORE_DISPATCH_TOKEN is not set, so docs-core was not told." >> "$GITHUB_STEP_SUMMARY"
+          echo "Its sync-api-nav \`apply\` job will pick this up at 06:00 UTC." >> "$GITHUB_STEP_SUMMARY"
