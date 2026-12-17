@@ -335,6 +335,7 @@ Bidirectional and webhook-driven. Polling is the backstop, not the mechanism.
 | Direction | Trigger | Workflow | Effect |
 |---|---|---|---|
 | spec → KB | push to `main` touching `openapi.yaml` or `overlays/` | `notify-kb.yml` | POSTs `spec.changed`; the KB marks cited claims for review |
+| spec → docs | push to `main` touching `docs-navigation.json` (or `workflow_dispatch`) | `notify-docs.yml` | Sends `repository_dispatch` `spec-updated` to `Portkey-AI/docs-core`, whose `sync-api-nav.yml` `apply` job opens the `docs.json` pull request at once instead of at 06:00 UTC |
 | spec → KB (changelog) | PR merged to `main` (or `workflow_dispatch`) | `kb-changelog-check.yml` | Builds a `POST /v1/write/ingest_source` request for changed operations and uploads it as the `kb-changelog-check` artifact for the KB side to pull |
 | KB → spec | `repository_dispatch`, type `kb-claims-changed` | `kb-drift.yml` | Runs the drift check, opens an issue |
 | backstop | weekly cron | `kb-drift.yml` | Catches a missed webhook |
@@ -378,6 +379,11 @@ a synthetic manifest:
 moved, and there is no authoritative side to fall back on — so it reports,
 exits non-zero, and a maintainer decides. Never automatically, never
 last-write-wins.
+
+`notify-docs.yml` is inert until `DOCS_CORE_DISPATCH_TOKEN` exists: a
+fine-grained token or GitHub App token with Contents: read and write on
+`Portkey-AI/docs-core`. Until then each run notes the skip in its summary and
+passes.
 
 `notify-kb.yml` and `kb-drift.yml` are inert until their secrets (`KB_WEBHOOK_URL`,
 `KB_WEBHOOK_TOKEN`, `KB_MANIFEST_URL`) exist, but not dormant: `notify-kb`
