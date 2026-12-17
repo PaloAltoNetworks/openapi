@@ -68,6 +68,36 @@ jobs:
         # files look right on their own.
         run: python scripts/build.py --check
 
+  hrefs:
+    name: Published docs URLs keep resolving
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # the base revision's _project/hrefs.yaml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Every removed x-mint.href has a redirect
+        # PR #13 moved post-api-keys-by-sub-type to post-api-keys-by-id and
+        # every check here passed, while every pull request in
+        # Portkey-AI/docs-core failed for three days. A docs URL is a public
+        # contract; removing one needs an entry in _project/redirects.yaml and
+        # the same redirect in docs-core's docs.json.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            python scripts/href_stability.py
+          else
+            python scripts/href_stability.py --base "$BASE"
+          fi
+
   lint:
     name: Spectral
     runs-on: ubuntu-latest
