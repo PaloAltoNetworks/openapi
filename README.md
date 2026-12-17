@@ -28,6 +28,7 @@ plausible, wrong description is invisible and survives review.
 | `_project/servers.yaml` | Engineering | **The base URLs.** One place, all five planes | API review |
 | `_project/planes.yaml` | Engineering | Which plane each path is on, and which tags may span two | API review |
 | `_project/hrefs.yaml` | Docs | **The published URL of every operation's page** | Docs migration |
+| `_project/redirects.yaml` | Docs | Where a removed docs URL went. Required for every href a PR removes | Docs migration |
 | `_project/drops.yaml` | Product | What is deliberately not shipped: tags, operations, parameters | Product |
 | `VERSION` | Docs | Single source of truth for `info.version` and GitHub Releases | Release check |
 | `CHANGELOG.md` | Docs | Release history, checked against `VERSION` and used for release notes | Release check |
@@ -178,6 +179,15 @@ Two ways past it, meaning different things: `scripts/build.py --apply-hrefs`
 adopts the new URLs (tell docs — the old ones stop resolving), or a key listed
 under `pinned:` keeps its recorded URL through a rename.
 
+Adopting a new URL, or dropping or merging an operation, removes a published
+href. `scripts/href_stability.py --base <rev>` compares `_project/hrefs.yaml`
+with the base revision and **fails for every removed URL that has no entry in
+`_project/redirects.yaml`**. It prints the matching entry for `redirects` in
+docs-core's `docs.json`, which is what actually serves the redirect. CI runs it
+as *Published docs URLs keep resolving* in `validate.yml`. It exists because
+PR #13 moved `post-api-keys-by-sub-type` to `post-api-keys-by-id`, every check
+here passed, and every docs-core pull request failed for three days.
+
 None of this can be verified here. A green build says nothing about whether
 Mintlify renders the pages; that needs a preview deployment, and the Mintlify
 check on PR #1076 came back SKIPPED. What CI can prove — presence, uniqueness,
@@ -193,6 +203,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/build.py --check   # fail instead of writing; also CI
 .venv/bin/python scripts/build.py --apply-hrefs   # adopt moved docs URLs
 .venv/bin/python scripts/build.py --apply-drops   # remove what drops.yaml declares
+.venv/bin/python scripts/href_stability.py --base origin/main  # removed docs URLs have redirects
 ```
 
 `scripts/build.py` is idempotent and reads `openapi.yaml` as its own input. Run
@@ -341,7 +352,7 @@ Bidirectional and webhook-driven. Polling is the backstop, not the mechanism.
 
 Three other workflows live under `.github/workflows/`:
 
-- `validate.yml` — runs `pytest -v tests/`, `scripts/check.py`, `scripts/build.py --check`, and `scripts/lint.py` against `.spectral-baseline.json` on every push to `main` and pull request, uploading `openapi.yaml` and the Spectral report as artifacts.
+- `validate.yml` — runs `pytest -v tests/`, `scripts/check.py`, `scripts/build.py --check`, `scripts/href_stability.py` against the base revision, and `scripts/lint.py` against `.spectral-baseline.json` on every push to `main` and pull request, uploading `openapi.yaml` and the Spectral report as artifacts.
 - `breaking-changes.yml` — runs `oasdiff` on pull requests touching `openapi.yaml` and comments the breaking-change grading on the PR without blocking.
 - `release.yml` — checks `VERSION`, `CHANGELOG.md`, and `info.version` (requiring a version bump when spec or overlay files change on a PR), and on `main` tags `v<VERSION>` and publishes a GitHub Release with `openapi.yaml` attached when that tag does not yet exist.
 

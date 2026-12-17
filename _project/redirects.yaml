@@ -1,0 +1,24 @@
+# Where a published docs URL went when it stopped being an operation's page.
+#
+# Every x-mint.href in _project/hrefs.yaml is a public URL, and other
+# repositories link to it. When a pull request removes one -- an operation is
+# dropped or merged into another path, or `build.py --apply-hrefs` adopts a new
+# scheme -- scripts/href_stability.py fails unless the old URL is listed here
+# with the page that replaces it.
+#
+# This file is the record, not the redirect. The docs site serves redirects
+# from `redirects` in docs.json in Portkey-AI/docs-core, so each entry here
+# also needs the same entry there, and the check prints it ready to paste.
+#
+#   source:       the URL that went away. It must not be a live href.
+#   destination:  where readers should land. If it is under
+#                 /aigw/api-reference/, it must be a live href; anything else
+#                 (a guide page) is taken as written.
+#   why:          one line, for whoever reads this next.
+redirects:
+- source: /aigw/api-reference/api-keys/post-api-keys-by-sub-type
+  destination: /aigw/api-reference/api-keys/post-api-keys-by-id
+  why: >-
+    PR #13 (OAS-26) merged POST /api-keys/{sub-type} into the /api-keys/{id}
+    path item to clear the path-params lint. Added to docs-core in
+    Portkey-AI/docs-core#1245.
