@@ -18,8 +18,14 @@
 #                                    ones stop resolving.
 #   pinned:                          keep the recorded URL even though the
 #                                    scheme now derives a different one. For
-#                                    when a tag was renamed and the URLs must
-#                                    not move.
+#                                    when a tag or an operationId was renamed
+#                                    and the URL must not move.
+#
+# An operation that leaves the document is forgotten here only by the flag
+# that explains why: --apply-drops forgets what it just dropped, and
+# --apply-hrefs forgets the rest (a renamed path is one key leaving and another
+# arriving). Either way scripts/href_stability.py then wants a redirect for
+# every URL that stopped resolving.
 #
 # New operations are added here automatically with their derived href -- there
 # is no URL to break yet, so nothing needs deciding.

@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -197,11 +198,61 @@ def strip_prose(node, keywords: bool = True) -> int:
     return removed
 
 
-def apply_hrefs(spec, rewrite: bool = False) -> tuple[int, int, list[str]]:
+def written_prose(node, keywords: bool = True, pointer: str = "") -> dict[str, object]:
+    """Every non-empty prose value in `node`, keyed by JSON pointer.
+
+    The read-side twin of strip_prose: the same PROSE_KEYS, NAME_MAPS,
+    OPAQUE_KEYS and `servers` exemption, so "what the build strips" and "what
+    the grounding gate, the change event and the drift check call prose" are
+    one definition. There used to be three -- the gate and drift looked only at
+    `summary` and `description`, so a code sample written through the overlay
+    shipped with no claim behind it, which is the exact failure the
+    PROSE_KEYS comment above describes.
+    """
+    found: dict[str, object] = {}
+    if isinstance(node, list):
+        for i, v in enumerate(node):
+            found.update(written_prose(v, True, f"{pointer}/{i}"))
+        return found
+    if not isinstance(node, dict):
+        return found
+    for k, v in node.items():
+        here = f"{pointer}/{esc(k)}"
+        if keywords and k in PROSE_KEYS:
+            if v not in ("", None, [], {}):
+                found[here] = v
+            continue
+        if keywords and (k in OPAQUE_KEYS or k == "servers"):
+            continue
+        found.update(written_prose(v, not keywords or k not in NAME_MAPS, here))
+    return found
+
+
+def prose_digest(prose: dict[str, object]) -> str:
+    """The `text_digest` of the prose one overlay action writes.
+
+    Canonical JSON of {pointer: value}, not the old space-joined summary and
+    description: that join could not tell ("a b", "") from ("a", "b"), and it
+    could not see a code sample at all. Changed while no description had been
+    written, so no recorded digest moved.
+    """
+    canonical = json.dumps(prose, sort_keys=True, ensure_ascii=False,
+                           separators=(",", ":"))
+    return "sha256-" + hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def apply_hrefs(spec, rewrite: bool = False,
+                dropped: frozenset[str] = frozenset()) -> tuple[int, int, list[str]]:
     """Stamp the published docs URL onto every operation, from _project/hrefs.yaml.
 
     Returns (stamped, added, changed). See scripts/hrefs.py for the scheme and
     for why the recorded value wins over the derived one.
+
+    `rewrite` (--apply-hrefs) is the URL migration: it adopts changed URLs and
+    forgets keys that left the document. `dropped` (--apply-drops) forgets only
+    the keys that drop just deleted. Those used to be one flag, so a drop
+    silently adopted any pending tag rename, and a renamed path -- which looks
+    like one key vanishing and another appearing -- passed as a drop.
     """
     recorded, pinned = hrefs.load()
     derived = {hrefs.key(m, p): hrefs.derive(m, p, op) for p, m, op in operations(spec)}
@@ -209,7 +260,7 @@ def apply_hrefs(spec, rewrite: bool = False) -> tuple[int, int, list[str]]:
     added = [k for k in derived if k not in recorded]
     changed = sorted(k for k, v in derived.items()
                      if k in recorded and recorded[k] != v and k not in pinned)
-    stale = sorted(set(recorded) - set(derived))
+    stale = sorted(set(recorded) - set(derived) - set(dropped))
 
     if changed and not rewrite:
         raise SystemExit(
@@ -224,8 +275,11 @@ def apply_hrefs(spec, rewrite: bool = False) -> tuple[int, int, list[str]]:
     if stale and not rewrite:
         raise SystemExit(
             f"_project/hrefs.yaml records {len(stale)} operation(s) that are no "
-            f"longer in openapi.yaml: {stale[:5]}. Run `scripts/build.py "
-            f"--apply-drops` to remove them along with their prose.")
+            f"longer in openapi.yaml: {stale[:5]}. If they were removed on "
+            f"purpose, declare them in _project/drops.yaml and run "
+            f"`scripts/build.py --apply-drops`. If a path was renamed, move its "
+            f"overlay action to the new target by hand, run "
+            f"`scripts/build.py --apply-hrefs`, and add a redirect.")
 
     # A pinned key keeps its recorded URL even under --apply-hrefs: that is what
     # pinning is for, and adopting it by accident is the failure it guards.
@@ -235,7 +289,8 @@ def apply_hrefs(spec, rewrite: bool = False) -> tuple[int, int, list[str]]:
         else recorded[k]
         for k in derived
     }
-    if rewrite or added:
+    forgotten = set(recorded) - set(derived)
+    if rewrite or added or (forgotten and forgotten <= set(dropped)):
         hrefs.save(published, {k for k in pinned if k in published})
 
     for path, method, op in operations(spec):
@@ -247,6 +302,13 @@ def apply_hrefs(spec, rewrite: bool = False) -> tuple[int, int, list[str]]:
 
 def load_tag_map(path: Path):
     doc = yaml.safe_load(path.read_text())
+    groups = {g["id"] for g in doc["groups"]}
+    unknown = sorted({f'{e["to"]} -> {e["group"]}' for e in doc["tags"]
+                      if e["group"] not in groups})
+    if unknown:
+        # It used to sort last and then fall out of the navigation entirely.
+        raise SystemExit(f"{path.name}: tags in a group that is not declared "
+                         f"under `groups`: {unknown}")
     names = {entry["to"] for entry in doc["tags"]}
     group_of = {entry["to"]: entry["group"] for entry in doc["tags"]}
     return doc, names, group_of
@@ -265,9 +327,17 @@ def load_drops(path: Path) -> Drops:
     doc = yaml.safe_load(path.read_text()) or {}
     return Drops(
         tags=set(doc.get("tags") or []),
-        operations={str(e).strip().lower() for e in (doc.get("operations") or [])},
+        operations={drop_key(e) for e in (doc.get("operations") or [])},
         parameters=set(doc.get("parameters") or []),
     )
+
+
+def drop_key(entry) -> str:
+    """"METHOD /path" -> "method /path". Only the method is case-insensitive:
+    lowering the whole entry made any path with a capital in it, such as
+    /guardrails/{guardrailId}, impossible to drop."""
+    method, _, path = str(entry).strip().partition(" ")
+    return f"{method.lower()} {path.strip()}"
 
 
 def matches_drop(path: str, method: str, op, drops: Drops) -> bool:
@@ -275,10 +345,28 @@ def matches_drop(path: str, method: str, op, drops: Drops) -> bool:
         or f"{method} {path}" in drops.operations
 
 
-def dropped_params(op, drops: Drops) -> list[dict]:
-    """The entries in an operation's `parameters` that drops.yaml names."""
-    return [p for p in (op.get("parameters") or [])
-            if isinstance(p, dict) and p.get("name") in drops.parameters]
+def param_name(spec, entry) -> str | None:
+    """A parameter's wire name, following a $ref to components.parameters.
+
+    Matching inline entries only meant a dropped name came back unnoticed the
+    moment it arrived as a component -- which is how 774 of the operation-level
+    parameters here are written.
+    """
+    if not isinstance(entry, dict):
+        return None
+    ref = entry.get("$ref", "")
+    if ref.startswith("#/components/parameters/"):
+        target = (spec.get("components", {}).get("parameters", {})
+                  .get(ref.rsplit("/", 1)[-1]))
+        return target.get("name") if isinstance(target, dict) else None
+    return entry.get("name")
+
+
+def dropped_params(spec, holder, drops: Drops) -> list[dict]:
+    """The entries in an operation's or path item's `parameters` that
+    drops.yaml names."""
+    return [p for p in (holder.get("parameters") or [])
+            if param_name(spec, p) in drops.parameters]
 
 
 def check_drops(spec, drops: Drops) -> None:
@@ -293,11 +381,15 @@ def check_drops(spec, drops: Drops) -> None:
     drops.yaml rather than by an edit nobody reviewed.
     """
     back: list[str] = []
+    for path, item in (spec.get("paths") or {}).items():
+        if isinstance(item, dict):
+            for param in dropped_params(spec, item, drops):
+                back.append(f"{path} (path level) ?{param_name(spec, param)}")
     for path, method, op in operations(spec):
         if matches_drop(path, method, op, drops):
             back.append(f"{method.upper()} {path}")
-        for param in dropped_params(op, drops):
-            back.append(f"{method.upper()} {path} ?{param['name']}")
+        for param in dropped_params(spec, op, drops):
+            back.append(f"{method.upper()} {path} ?{param_name(spec, param)}")
     if back:
         raise SystemExit(
             f"_project/drops.yaml declares these not shipped, but they are in "
@@ -318,6 +410,11 @@ def apply_drops(spec, drops: Drops) -> list[str]:
     for path, item in list((spec.get("paths") or {}).items()):
         if not isinstance(item, dict):
             continue
+        for param in dropped_params(spec, item, drops):
+            item["parameters"].remove(param)
+            gone.append(f"{path} (path level) ?{param_name(spec, param)}")
+        if "parameters" in item and not item["parameters"]:
+            del item["parameters"]
         for method in [m for m in list(item) if m in HTTP_METHODS]:
             op = item[method]
             if not isinstance(op, dict):
@@ -326,9 +423,9 @@ def apply_drops(spec, drops: Drops) -> list[str]:
                 del item[method]
                 gone.append(f"{method.upper()} {path}")
                 continue
-            for param in dropped_params(op, drops):
+            for param in dropped_params(spec, op, drops):
                 op["parameters"].remove(param)
-                gone.append(f"{method.upper()} {path} ?{param['name']}")
+                gone.append(f"{method.upper()} {path} ?{param_name(spec, param)}")
             if not op.get("parameters"):
                 op.pop("parameters", None)
         # A path item with no methods left describes nothing; its parameters
@@ -583,6 +680,11 @@ def jsonpath_for(path: str, method: str) -> str:
     return f"$.paths['{quoted}'].{method}"
 
 
+def tag_target(name: str) -> str:
+    quoted = name.replace("'", "\\'")
+    return f"$.tags[?(@.name=='{quoted}')]"
+
+
 def build(dry_run: bool = False, do_drops: bool = False,
           do_hrefs: bool = False) -> int:
     spec = yaml.safe_load(SPEC.read_text())
@@ -601,12 +703,18 @@ def build(dry_run: bool = False, do_drops: bool = False,
     # Before the tag check, because a tag that has just been dropped is also
     # about to leave tags-map.yaml, and the two edits land in the same commit.
     drops = load_drops(ROOT / "_project" / "drops.yaml")
+    dropped_ops: frozenset[str] = frozenset()
     if do_drops:
+        tags_before = {t for _, _, op in operations(spec) for t in op.get("tags") or []}
+        keys_before = {hrefs.key(m, p) for p, m, _ in operations(spec)}
         dropped = apply_drops(spec, drops)
+        keys_after = {hrefs.key(m, p) for p, m, _ in operations(spec)}
+        dropped_ops = frozenset(keys_before - keys_after)
+        tags_after = {t for _, _, op in operations(spec) for t in op.get("tags") or []}
         print(f"dropped {len(dropped)} item(s):")
         for entry in dropped:
             print(f"    {entry}")
-        for target in prune_overlay(spec):
+        for target in prune_overlay(dropped_ops, tags_before - tags_after):
             print(f"    overlay action removed: {target}")
     else:
         check_drops(spec, drops)
@@ -631,6 +739,15 @@ def build(dry_run: bool = False, do_drops: bool = False,
     if unmapped:
         print(f"error: tags used by operations but absent from tags-map.yaml: "
               f"{unmapped}", file=sys.stderr)
+        return 1
+    # A tag is a navigation group, a URL parent and a plane boundary here, and
+    # each of those needs exactly one per operation. OpenAPI allows many, so
+    # the cardinality is an assumption unless it is enforced.
+    not_one = sorted(f"{m.upper()} {p} {op.get('tags') or []}"
+                     for p, m, op in operations(spec) if len(op.get("tags") or []) != 1)
+    if not_one:
+        print(f"error: operations must carry exactly one tag: {not_one[:5]}",
+              file=sys.stderr)
         return 1
 
     security_overrides, public_ops = apply_security(spec)
@@ -669,7 +786,7 @@ def build(dry_run: bool = False, do_drops: bool = False,
             "description": "",
         }
     }
-    stamped, hrefs_added, _ = apply_hrefs(spec, rewrite=do_hrefs or do_drops)
+    stamped, hrefs_added, _ = apply_hrefs(spec, rewrite=do_hrefs, dropped=dropped_ops)
 
     # --- prose -------------------------------------------------------------
     # Last, so everything above it is structural and everything a reader reads
@@ -791,17 +908,20 @@ def reorder(spec):
     return out
 
 
-def prune_overlay(spec) -> list[str]:
-    """Remove actions whose target no longer resolves. Only under --apply-drops.
+def prune_overlay(dropped_ops, dropped_tags) -> list[str]:
+    """Remove the actions of what drop just deleted. Only under --apply-drops.
 
     The counterpart to overlay_stubs being add-only: when an operation leaves
     the specification its prose has nowhere to land, and check.py fails until
     somebody removes it. That removal is deleting published documentation, so
     it happens on the same deliberate flag that did the dropping -- and the
     prose goes out in the same diff as the operation it described.
-    """
-    from apply_overlay import apply as apply_overlay_doc
 
+    Only those actions. This used to remove every action whose target no longer
+    resolved, and a renamed path or tag does not resolve either: a rename
+    followed by --apply-drops deleted grounded prose instead of leaving
+    check.py to say it needs moving.
+    """
     path = ROOT / "overlays" / "docs-prose.yaml"
     if not path.exists():
         return []
@@ -812,11 +932,16 @@ def prune_overlay(spec) -> list[str]:
             break
         header += line + "\n"
 
-    _, unresolved = apply_overlay_doc(copy.deepcopy(spec), doc, strict=False)
-    if not unresolved:
+    stale = set()
+    for key in dropped_ops:
+        method, _, op_path = key.partition(" ")
+        stale.add(jsonpath_for(op_path, method.lower()))
+    for tag in dropped_tags:
+        stale.add(tag_target(tag))
+    stale &= {a.get("target") for a in doc.get("actions") or []}
+    if not stale:
         return []
 
-    stale = set(unresolved)
     doc["actions"] = [a for a in doc.get("actions") or []
                       if a.get("target") not in stale]
     path.write_text(header + yaml.safe_dump(
@@ -845,11 +970,8 @@ def apply_prose(spec) -> int:
         if doc.get("overlay") != "1.0.0":
             raise SystemExit(f"{path} is not an Overlay 1.0.0 document")
         apply_overlay_doc(spec, doc)
-        written += sum(
-            1 for action in doc.get("actions") or []
-            for k in ("summary", "description")
-            if str((action.get("update") or {}).get(k, "")).strip()
-        )
+        written += sum(len(written_prose(action.get("update") or {}))
+                       for action in doc.get("actions") or [])
     return written
 
 
@@ -883,8 +1005,7 @@ def overlay_stubs(spec, dry_run: bool = False) -> int:
 
     wanted: list[tuple[str, dict]] = [("$.info", {"description": ""})]
     for tag in spec["tags"]:
-        name = tag["name"].replace("'", "\\'")
-        wanted.append((f"$.tags[?(@.name=='{name}')]", {"description": ""}))
+        wanted.append((tag_target(tag["name"]), {"description": ""}))
     for path_, method, _ in operations(spec):
         wanted.append((jsonpath_for(path_, method), {
             "summary": "",

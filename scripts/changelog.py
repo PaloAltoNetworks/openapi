@@ -45,7 +45,9 @@ DATE_RE = re.compile(rf"^([1-9]|[12]\d|3[01]) ({'|'.join(MONTHS)}) \d{{4}}$")
 # Paths whose changes require bumping VERSION and adding a CHANGELOG.md entry.
 # Chores under _project/, README.md, .github/workflows/, scripts/, tests/, etc.
 # do not require a spec release unless they also change a published spec/overlay
-# artifact (or tags-map.yaml / docs-navigation.json).
+# artifact or tags-map.yaml. Generated files are not listed: docs-navigation.json,
+# _project/hrefs.yaml and the planes/servers decisions only change the published
+# document through openapi.yaml, which build.py --check keeps in step.
 SPEC_FILES = (
     "openapi.yaml",
     "overlays/",

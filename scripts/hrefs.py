@@ -25,17 +25,22 @@ The scheme:
 
     /aigw/api-reference/{tag-path}/{operation-slug}
 
-`{tag-path}`  the operation's first tag, kebab-cased, with the `>` hierarchy
+`{tag-path}`  the operation's tag (build.py and check.py require exactly one), kebab-cased, with the `>` hierarchy
               becoming path segments: `Analytics > Graphs` -> `analytics/graphs`.
 `{operation-slug}`
               the `operationId`, kebab-cased: `createChatCompletion` ->
               `create-chat-completion`.
 
-For the 45 operations with no `operationId`, the slug is the method and the
+For the 48 operations with no `operationId`, the slug is the method and the
 path: `GET /analytics/graphs/cache/hit-rate` ->
 `get-analytics-graphs-cache-hit-rate`, with `{id}` becoming `by-id`.
 
-Those 45 get a slug but **not** an `operationId`, and the distinction is the
+Giving one of them an `operationId` later changes its derived slug, so the
+build stops on it like any other URL move: pin the recorded URL to keep it, or
+adopt the new one with --apply-hrefs and a redirect. Filling in all 48 is 48
+of those decisions, and pinning is the one that breaks no links.
+
+Those 48 get a slug but **not** an `operationId`, and the distinction is the
 whole reason this file can proceed while Phase 2 cannot. An `operationId` is a
 client-facing contract key -- SDK generators turn it into a method name -- so
 inventing one is worse than leaving it missing. An href binds nothing in client
@@ -78,8 +83,14 @@ HEADER = """\
 #                                    ones stop resolving.
 #   pinned:                          keep the recorded URL even though the
 #                                    scheme now derives a different one. For
-#                                    when a tag was renamed and the URLs must
-#                                    not move.
+#                                    when a tag or an operationId was renamed
+#                                    and the URL must not move.
+#
+# An operation that leaves the document is forgotten here only by the flag
+# that explains why: --apply-drops forgets what it just dropped, and
+# --apply-hrefs forgets the rest (a renamed path is one key leaving and another
+# arriving). Either way scripts/href_stability.py then wants a redirect for
+# every URL that stopped resolving.
 #
 # New operations are added here automatically with their derived href -- there
 # is no URL to break yet, so nothing needs deciding.

@@ -32,8 +32,9 @@ rules:
   # was written, and would have been silenced rather than fixed.
   #
   # The assertion underneath it survives the move, and gets sharper: prose may
-  # be here, but not without the claim that supports it. Written summary or
-  # description, empty `claims`, is the failure the split exists to prevent, and
+  # be here, but not without the claim that supports it. Written summary,
+  # description or code sample, empty `claims`, is the failure the split exists
+  # to prevent (check.py gates every prose key on the overlay side), and
   # on the resolved document it is checkable in one place.
   #
   # scripts/check.py enforces the other half -- that the prose in openapi.yaml
@@ -58,6 +59,18 @@ rules:
                 required: [summary]
                 properties:
                   summary: { type: string, minLength: 1 }
+              then:
+                required: [x-airs-provenance]
+                properties:
+                  x-airs-provenance:
+                    type: object
+                    required: [claims]
+                    properties:
+                      claims: { type: array, minItems: 1 }
+            - if:
+                required: [x-codeSamples]
+                properties:
+                  x-codeSamples: { type: array, minItems: 1 }
               then:
                 required: [x-airs-provenance]
                 properties:

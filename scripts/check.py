@@ -12,7 +12,6 @@ Usage:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import sys
@@ -35,6 +34,8 @@ from build import (  # noqa: E402
     load_spanning_tags,
     nav_entries,
     operations,
+    prose_digest,
+    written_prose,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -168,14 +169,14 @@ def check_hrefs(spec) -> None:
         if href in seen:
             duplicate.append(f"{where} and {seen[href]} both publish {href}")
         seen[href] = where
-        # A pinned href is one the scheme no longer derives -- a tag was
-        # renamed and the URL was deliberately held still so inbound links keep
-        # resolving. Being inconsistent with the tag is the whole point of it,
-        # so requiring consistency here would make pinning impossible.
-        if where in pinned:
-            continue
-        wanted = [f"{hrefs.PREFIX}/{hrefs.tag_path(t)}/" for t in op.get("tags") or []]
-        if not any(href.startswith(w) for w in wanted):
+        # A pinned href is one the scheme no longer derives, held still so
+        # inbound links keep resolving. Two things move a derived href: a tag
+        # rename (the folder) and an operationId rename (the slug -- the one pin
+        # today, POST /threads/{thread_id}/messages, is that). Only a tag rename
+        # takes a page out of its tag's folder, so only a pin whose URL actually
+        # sits outside it is excused from the folder check below.
+        wanted = f"{hrefs.PREFIX}/{hrefs.tag_path((op.get('tags') or ['?'])[0])}/"
+        if not href.startswith(wanted) and where not in pinned:
             inconsistent.append(f"{where}: {href} is not under {wanted}")
 
     for label, problems in (("operations with no x-mint.href", missing),
@@ -189,7 +190,7 @@ def check_hrefs(spec) -> None:
     detail = (f"{len(seen)} operations, all unique, all tag-consistent, "
               f"all from _project/hrefs.yaml")
     if pinned:
-        detail += f"; {len(pinned)} pinned across a tag rename"
+        detail += f"; {len(pinned)} pinned"
     report("docs hrefs", detail)
 
 
@@ -197,15 +198,22 @@ def check_tags(spec) -> None:
     declared = {t["name"] for t in spec.get("tags", [])}
     mapped = {e["to"] for e in yaml.safe_load(TAG_MAP.read_text())["tags"]}
     used = {t for _, _, op in operations(spec) for t in op.get("tags", [])}
+    # Navigation, the href folder and the plane check all take an operation's
+    # one tag. OpenAPI allows several, so this is enforced, not assumed: two
+    # tags would list the operation twice in navigation and still pass.
+    not_one = [f"{m.upper()} {p}" for p, m, op in operations(spec)
+               if len(op.get("tags") or []) != 1]
 
-    if used - declared:
+    if not_one:
+        fail("tags", f"{len(not_one)} operations without exactly one tag: {not_one[:3]}")
+    elif used - declared:
         fail("tags", f"used but not declared in spec: {sorted(used - declared)}")
     elif declared - used:
         fail("tags", f"declared but unused: {sorted(declared - used)}")
     elif used - mapped:
         fail("tags", f"not present in tags-map.yaml: {sorted(used - mapped)}")
     else:
-        report("tags", f"{len(declared)} declared, all used, all mapped")
+        report("tags", f"{len(declared)} declared, all used, all mapped, one per operation")
 
 
 def check_navigation(spec) -> None:
@@ -325,9 +333,10 @@ def check_grounding_gate(overlays) -> None:
         doc = yaml.safe_load(path.read_text())
         for action in doc.get("actions", []):
             update = action.get("update", {})
-            prose = " ".join(
-                str(update.get(k, "")) for k in ("summary", "description")
-            ).strip()
+            # Every prose key, code samples and examples included -- the same
+            # definition build.py strips by. This used to read summary and
+            # description only, so a code sample written here shipped ungated.
+            prose = written_prose(update)
             if not prose:
                 continue
             written += 1
@@ -335,8 +344,9 @@ def check_grounding_gate(overlays) -> None:
             if not prov.get("claims"):
                 ungrounded.append(action["target"])
                 continue
-            expected = "sha256-" + hashlib.sha256(prose.encode()).hexdigest()
-            if prov.get("text_digest") not in (expected, ""):
+            # No empty-digest pass: "" meant "not computed" and switched off
+            # the stale check for exactly the prose that had claims.
+            if prov.get("text_digest") != prose_digest(prose):
                 stale.append(action["target"])
 
     if ungrounded:
@@ -346,9 +356,10 @@ def check_grounding_gate(overlays) -> None:
             f"{ungrounded[:3]}",
         )
     elif stale:
-        fail("grounding gate", f"{len(stale)} text_digest values do not match their prose: {stale[:3]}")
+        fail("grounding gate", f"{len(stale)} text_digest values do not match their prose "
+                              f"(want build.prose_digest(build.written_prose(update))): {stale[:3]}")
     else:
-        report("grounding gate", f"{written} written descriptions, all with claims")
+        report("grounding gate", f"{written} overlay actions write prose, all with claims")
 
 
 def check_security(spec) -> None:
@@ -471,7 +482,7 @@ def check_servers(spec) -> None:
     A root block that is not exactly the gateway list, or a path-level block
     that is not exactly the list for the plane _project/planes.yaml puts that
     path on -- either is how a stale copy of an old host survives a base URL
-    change, and with four planes it is also how an admin endpoint ends up
+    change, and with five planes it is also how an admin endpoint ends up
     published on the control-plane host. And any URL that does not resolve to
     a real one once its variable defaults are substituted; the base published
     three bare placeholders as if they were addresses.

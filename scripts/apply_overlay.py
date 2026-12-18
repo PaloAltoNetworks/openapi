@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Apply OpenAPI Overlay 1.0.0 documents to a specification.
 
-Mintlify applies overlays at build time; this reproduces that locally and in CI
-so a broken overlay is caught here rather than on the docs site.
+scripts/build.py applies overlays/docs-prose.yaml with this on every build, so
+openapi.yaml ships resolved and nothing downstream applies an overlay. It is
+also usable on its own, to resolve any overlay against any document.
 
 Usage:
     scripts/apply_overlay.py openapi.yaml overlays/*.yaml -o build/openapi.resolved.yaml
