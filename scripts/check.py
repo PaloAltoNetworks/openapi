@@ -18,8 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
-from jsonpath_ng.ext import parse
+import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 from openapi_spec_validator import validate as validate_spec
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

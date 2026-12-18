@@ -27,7 +27,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-import yaml
+import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import operations  # noqa: E402
