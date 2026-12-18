@@ -252,6 +252,32 @@ def load_tag_map(path: Path):
     return doc, names, group_of
 
 
+def hidden_tags(tagdoc) -> set[str]:
+    """Tags marked `docs: false` in tags-map.yaml: in the spec, not on the docs site."""
+    return {e["to"] for e in tagdoc["tags"] if e.get("docs") is False}
+
+
+def apply_docs_visibility(spec, hidden: set[str]) -> list[str]:
+    """Mark the operations of `docs: false` tags `x-excluded: true`.
+
+    `x-excluded` is Mintlify's own switch: it generates no page for the
+    operation, whatever the navigation says. nav_entries() skips the same
+    operations, so they never reach docs-navigation.json and docs-core's sync
+    never sees them. Everything else still applies -- planes, hrefs, checks,
+    the KB notification -- so publishing them later is flipping the flag.
+    The marker is removed from every other operation, so the flag is the one
+    place this is decided.
+    """
+    excluded = []
+    for path, method, op in operations(spec):
+        if hidden.intersection(op.get("tags") or []):
+            op["x-excluded"] = True
+            excluded.append(f"{method.upper()} {path}")
+        else:
+            op.pop("x-excluded", None)
+    return excluded
+
+
 class Drops(NamedTuple):
     """What _project/drops.yaml declares is not shipped."""
     tags: set[str]
@@ -633,6 +659,7 @@ def build(dry_run: bool = False, do_drops: bool = False,
               f"{unmapped}", file=sys.stderr)
         return 1
 
+    excluded = apply_docs_visibility(spec, hidden_tags(tagdoc))
     security_overrides, public_ops = apply_security(spec)
     per_plane = apply_servers(spec)
     overridden = sum(n for plane, n in per_plane.items() if plane != GATEWAY_PLANE)
@@ -713,6 +740,7 @@ def build(dry_run: bool = False, do_drops: bool = False,
     print(f"servers            1 root + {overridden} path override(s): "
           + ", ".join(f"{n} {plane}" for plane, n in per_plane.items()))
     print(f"tags               {len(spec['tags'])}")
+    print(f"kept off docs site {len(excluded)} operation(s) (x-excluded)")
     print(f"docs hrefs         {stamped} stamped ({hrefs_added} newly recorded)")
     print(f"prose fields       {stripped} stripped, {prose} written back from the overlay")
     print(f"overlay stubs added  {added}")
@@ -726,7 +754,12 @@ def build(dry_run: bool = False, do_drops: bool = False,
         f"paths                            {len(spec.get('paths', {}))}\n"
         f"schemas                          {len(spec.get('components', {}).get('schemas', {}))}\n"
         f"tags                             {len(spec['tags'])}\n"
-        f"\ndocs URLs                        {stamped}\n"
+        f"\nkept off the docs site           {len(excluded)}\n"
+        "  Operations of tags marked `docs: false` in tags-map.yaml. They carry\n"
+        "  `x-excluded: true`, so Mintlify renders no page, and they are left out\n"
+        "  of docs-navigation.json. Flip the flag to publish them.\n"
+        + "".join(f"    {m}\n" for m in excluded)
+        + f"\ndocs URLs                        {stamped}\n"
         "  x-mint.href on every operation, from _project/hrefs.yaml. These are\n"
         "  public URLs: the build re-derives each one and fails if it has moved,\n"
         "  because a tag rename changes them silently and links point at them.\n"
@@ -925,6 +958,8 @@ def nav_entries(spec) -> dict[str, list[str]]:
     """
     entries: dict[str, list[str]] = {}
     for path, method, op in operations(spec):
+        if op.get("x-excluded"):  # a `docs: false` tag; see apply_docs_visibility
+            continue
         for tag in op.get("tags") or []:
             entries.setdefault(tag, []).append(f"{method.upper()} {path}")
     return entries
@@ -949,7 +984,8 @@ def write_navigation(spec, tagdoc, used, group_of) -> None:
     entries = nav_entries(spec)
     groups = []
     for group in tagdoc["groups"]:
-        members = sorted(t for t in used if group_of[t] == group["id"])
+        members = sorted(t for t in used
+                         if group_of[t] == group["id"] and t in entries)
         if not members:
             continue
         groups.append(

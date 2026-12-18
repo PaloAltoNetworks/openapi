@@ -66,12 +66,12 @@ disagree.
 | | |
 |---|---|
 | OpenAPI | 3.0.0 |
-| Paths / operations | 133 / 207 |
-| Components | 535, of which 486 schemas |
-| Tags | 47, across 6 navigation groups |
+| Paths / operations | 159 / 234, of which 27 are kept off the docs site |
+| Components | 605, of which 518 schemas |
+| Tags | 48, across 6 navigation groups (1 kept off the docs site) |
 | Servers | 6 hosts across 5 planes — managed and self-hosted gateway, control plane, admin, admin-in-path, Workspace Service |
 | Security | 1 scheme: `Authorization: Bearer` |
-| Docs URLs | 207 — one `x-mint.href` per operation, all unique |
+| Docs URLs | 234 — one `x-mint.href` per operation, all unique (27 not served yet) |
 | Prose fields stripped | 4,221 |
 | Written descriptions | 0 — blocked on KB access |
 
@@ -144,6 +144,15 @@ There is no `overlays` key, and its absence is a fix rather than an omission. It
 used to list `overlays/docs-prose.yaml` — a path in *this* repository, resolved
 against the *docs* repository, where no such file exists. That URL is now the
 whole story: it serves the resolved document.
+
+**Keeping operations off the docs site.** Mark a tag `docs: false` in
+`tags-map.yaml` and its operations stay in `openapi.yaml` — public in this
+repository, sent to the KB like any change — but never reach the docs site. The
+build stamps each one `x-excluded: true`, Mintlify's own switch for generating
+no page, and leaves it out of `docs-navigation.json`, so docs-core's sync never
+sees it. They still get a plane, a recorded href and every check, so deleting
+the flag is the whole of publishing them. `Logs > Analytics` is held this way
+until Gateway engineering confirms it (OAS-34).
 
 **Two things in here are load-bearing joins with the docs repository, and
 changing either is a migration rather than a spec edit.**
@@ -563,6 +572,19 @@ wanted.
 
 ## Known gaps
 
+- **The SCM analytics routes are documented as albus serves them, not as a
+  designed API (OAS-34).** The 27 `Logs > Analytics` operations were read off
+  albus `3cbaad1c1` and are off the docs site until Gateway engineering agrees
+  they are a stable public contract. Quirks carried as-is: two response
+  envelopes (`{success, data}`, but a bare list on `/logs/groups/{groupBy}`);
+  `total` on `/logs/groups/users`, `/mcp` and `/a2a` counts the current page;
+  `summary.errorPercent` on `/logs/charts/error-retry-chart` is a count; a bad
+  `orderBy` on `/logs/groups/{groupBy}` is a 404; some counts may arrive as
+  strings. Filters albus reads but does not apply, or applies inverted
+  (`completionTokenMin`/`Max`, `promptTokenMax`, `externalUser`, `prompt`,
+  `include_all_workspaces`), are left out. Meanwhile the inherited
+  `/analytics/graphs/*`, `/analytics/groups/*` and `/analytics/summary/cache`
+  pages are still published and return 404 on SCM (OAS-30).
 - **Descriptions are blocked on KB access (Q2).** Structural work is complete;
   prose is not started. This is the intended state, not an omission.
 - **Nothing has been verified against the running API.** Structure was carried

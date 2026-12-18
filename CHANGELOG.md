@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 · 18 December 2026
+
+SCM analytics in the spec, kept off the docs site until Gateway engineering confirms them as a public contract (`OAS-34`, `OAS-30`).
+
+- **SCM analytics routes.** Added 27 `GET` operations under the new `Logs > Analytics` tag on the control plane (`/ai_gw/v2`), read from albus `3cbaad1c1`: 19 charts under `/logs/charts/*`, 7 groupings under `/logs/groups/*` and `/analytics/filter-boundaries`. These are the analytics routes albus actually serves on SCM, with its camelCase query parameters (`timeOfGenerationMin`, `timeOfGenerationMax`) and its `{success, data}` response envelope (`/logs/groups/{groupBy}` returns a bare list object). The inherited `/analytics/graphs/*`, `/analytics/groups/*` and `/analytics/summary/cache` operations return 404 on SCM and are unchanged here.
+- **`docs: false` tags.** A tag marked `docs: false` in `tags-map.yaml` keeps its operations in `openapi.yaml` but off the docs site: the build stamps them `x-excluded: true`, which Mintlify renders no page for, and leaves them out of `docs-navigation.json`. `Logs > Analytics` is the first such tag. Deleting the line publishes it.
+
 ## 3.0.1 · 14 December 2026
 
 Proposed Gateway engineering sign-off bundle (OAS-26) resolving the six open spec confirmation items:
