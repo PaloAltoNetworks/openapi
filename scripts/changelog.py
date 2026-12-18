@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "VERSION"

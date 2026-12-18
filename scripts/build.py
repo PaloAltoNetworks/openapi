@@ -48,7 +48,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-import yaml
+import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changelog  # noqa: E402

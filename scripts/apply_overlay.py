@@ -12,11 +12,22 @@ from __future__ import annotations
 
 import argparse
 import copy
+import functools
 import sys
 from pathlib import Path
 
-import yaml
-from jsonpath_ng.ext import parse
+import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
+from jsonpath_ng.ext.parser import ExtendedJsonPathParser
+
+# jsonpath_ng.ext.parse() builds a new PLY parser, LALR tables and all, on every
+# call (~20 ms each). An overlay has hundreds of actions, so build it once and
+# compile each target once.
+_PARSER = ExtendedJsonPathParser()
+
+
+@functools.lru_cache(maxsize=None)
+def parse(target: str):
+    return _PARSER.parse(target)
 
 
 def merge(target, update):
