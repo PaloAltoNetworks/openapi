@@ -21,7 +21,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 import urllib.request
@@ -30,7 +29,7 @@ from pathlib import Path
 import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import operations  # noqa: E402
+from build import jsonpath_for, operations, prose_digest, written_prose  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "openapi.yaml"
@@ -54,19 +53,12 @@ def overlay_prose():
         doc = yaml.safe_load(path.read_text()) or {}
         for action in doc.get("actions", []):
             update = action.get("update", {}) or {}
-            text = " ".join(
-                str(update.get(k, "")) for k in ("summary", "description")
-            ).strip()
             entries[action["target"]] = {
                 "file": path.name,
-                "text": text,
+                "prose": written_prose(update),
                 "provenance": update.get("x-airs-provenance") or {},
             }
     return entries
-
-
-def target_for(path: str, method: str) -> str:
-    return f"$.paths['{path}']" + f".{method}"
 
 
 def main() -> int:
@@ -94,8 +86,10 @@ def main() -> int:
         where = f"{method.upper()} {path}"
         prov = op.get("x-airs-provenance") or {}
         claims = prov.get("claims") or []
-        entry = prose.get(target_for(path, method), {})
-        text = entry.get("text", "")
+        # The same target spelling the build writes; a second hand-rolled copy
+        # here skipped its quote escaping and would have silently missed.
+        entry = prose.get(jsonpath_for(path, method), {})
+        text = entry.get("prose") or {}
         overlay_prov = entry.get("provenance") or {}
         overlay_claims = overlay_prov.get("claims") or []
 
@@ -108,8 +102,7 @@ def main() -> int:
 
         # Prose was edited without re-grounding it.
         if text and overlay_claims:
-            expected = "sha256-" + hashlib.sha256(text.encode()).hexdigest()
-            if overlay_prov.get("text_digest") not in (expected, "", None):
+            if overlay_prov.get("text_digest") != prose_digest(text):
                 flag("stale-digest", where,
                      "text_digest does not match the prose it ships")
 

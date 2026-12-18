@@ -3,8 +3,14 @@
 
 Classifies each operation's change so the KB can tell the interesting case from
 the noise: `structure_changed` means the shape moved and any claim describing
-its behaviour may now be stale. `prose_changed` alone means docs moved and the
-KB probably already knows.
+its behaviour may now be stale. `prose_changed` means docs moved and the KB
+probably already knows; `provenance_changed` means only the claims or digest
+behind unchanged prose moved.
+
+The shape includes every component the operation reaches through `$ref`, so a
+change to a shared schema is reported on each operation that uses it. Comparing
+operations as standalone dicts reported nothing for those -- and dropped their
+oasdiff grades, because only reported operations carry grades.
 
 Usage:
     scripts/emit_change_event.py --base HEAD~1 --head HEAD -o build/event.json
@@ -25,7 +31,7 @@ from pathlib import Path
 import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import HTTP_METHODS  # noqa: E402
+from build import HTTP_METHODS, strip_prose, written_prose  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,36 +87,111 @@ def index(spec):
     return out
 
 
-def shape_of(op):
-    """The operation with everything documentation-shaped removed.
+# Not API structure. x-mint is the docs URL and `tags` the navigation group;
+# both move on a tag rename, which is a documentation migration -- reporting it
+# as `structure_changed` would tell the KB to re-review claims about behaviour
+# that did not move. (Stripping x-mint alone did not do that: the renamed tag
+# itself still counted as structure.) Provenance is compared separately.
+NOT_STRUCTURE = ("x-mint", "tags", "x-airs-provenance")
 
-    What remains is the machine-verifiable half. If this changes, the API
-    changed, and that is what the KB needs to hear about.
+
+def _component(spec, ref: str):
+    node = spec
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        node = node.get(part) if isinstance(node, dict) else None
+    return node
+
+
+def _direct_refs(node, out: set[str]) -> set[str]:
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/"):
+            out.add(ref)
+        for v in node.values():
+            _direct_refs(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _direct_refs(v, out)
+    return out
+
+
+class Shapes:
+    """Structure-only shapes of one revision's operations, components included."""
+
+    def __init__(self, spec):
+        self.spec = spec or {}
+        self._refs: dict[str, set[str]] = {}
+        self._shape: dict[str, object] = {}
+
+    def _component_shape(self, ref: str):
+        if ref not in self._shape:
+            node = copy.deepcopy(_component(self.spec, ref))
+            strip_prose(node)
+            self._shape[ref] = node
+            self._refs[ref] = _direct_refs(node, set())
+        return self._shape[ref]
+
+    def reachable(self, op) -> list[str]:
+        seen: set[str] = set()
+        todo = list(_direct_refs(op, set()))
+        while todo:
+            ref = todo.pop()
+            if ref in seen:
+                continue
+            seen.add(ref)
+            self._component_shape(ref)
+            todo.extend(self._refs[ref] - seen)
+        return sorted(seen)
+
+    def of(self, op) -> str:
+        """The operation with everything documentation-shaped removed.
+
+        What remains is the machine-verifiable half -- the same prose
+        definition build.py strips by -- plus the shapes of every component it
+        reaches. If this changes, the API changed, and that is what the KB
+        needs to hear about.
+        """
+        stripped = copy.deepcopy(op)
+        for key in NOT_STRUCTURE:
+            stripped.pop(key, None)
+        strip_prose(stripped)
+        components = {ref: self._component_shape(ref) for ref in self.reachable(op)}
+        return json.dumps({"operation": stripped, "components": components},
+                          sort_keys=True)
+
+
+def shape_of(op, spec=None) -> str:
+    return Shapes(spec).of(op)
+
+
+def classify(before, after, base: Shapes | None = None,
+             head: Shapes | None = None) -> str | None:
+    """Precedence: structure, then the claims, then prose, then the digest.
+
+    Grounded prose carries its digest inside x-airs-provenance, so comparing the
+    whole provenance block before the prose reported every grounded prose edit
+    as `provenance_changed`: `prose_changed` could only fire for ungrounded
+    prose. The claims are what the KB cares about, so they still win; a digest
+    that moved with its prose is part of the prose edit.
     """
-    stripped = copy.deepcopy(op)
-    # x-mint is the operation's docs URL. It moves when a tag is renamed, which
-    # is a documentation migration and not a change to the API -- reporting it
-    # as `structure_changed` would tell the KB to re-review claims about
-    # behaviour that did not move.
-    for key in ("summary", "description", "x-airs-provenance", "externalDocs",
-                "x-mint"):
-        stripped.pop(key, None)
-    return json.dumps(stripped, sort_keys=True)
-
-
-def classify(before, after) -> str | None:
     if before is None:
         return "added"
     if after is None:
         return "removed"
-    if shape_of(before) != shape_of(after):
+    base = base or Shapes(None)
+    head = head or Shapes(None)
+    if base.of(before) != head.of(after):
         return "structure_changed"
-    if (before.get("x-airs-provenance") or {}) != (after.get("x-airs-provenance") or {}):
+    prov_a = dict(before.get("x-airs-provenance") or {})
+    prov_b = dict(after.get("x-airs-provenance") or {})
+    digest_a, digest_b = prov_a.pop("text_digest", None), prov_b.pop("text_digest", None)
+    if prov_a != prov_b:
         return "provenance_changed"
-    if (before.get("summary"), before.get("description")) != (
-        after.get("summary"), after.get("description")
-    ):
+    if written_prose(before) != written_prose(after):
         return "prose_changed"
+    if digest_a != digest_b:
+        return "provenance_changed"
     return None
 
 
@@ -147,10 +228,15 @@ def main() -> int:
                     }
                 )
 
+    base_shapes, head_shapes = Shapes(base_doc), Shapes(head_doc)
     changes = []
     for key in sorted(set(before) | set(after)):
         method, path = key
-        change = classify(before.get(key), after.get(key))
+        change = classify(before.get(key), after.get(key), base_shapes, head_shapes)
+        # oasdiff saw a breaking change here; never let a classification gap
+        # drop it from the payload or from breaking_change_count.
+        if not change and graded.get(key):
+            change = "structure_changed"
         if not change:
             continue
         op = after.get(key) or before.get(key)

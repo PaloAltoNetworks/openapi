@@ -102,8 +102,11 @@ The declaration is enforced in both directions. A normal build only *checks* it:
 if something named there is in `openapi.yaml`, the build fails rather than
 quietly republishing it. Removing something is a separate, deliberate act — add
 it and run `scripts/build.py --apply-drops` once, which deletes the operations
-and parameters, prunes the components nothing reaches any more, and removes the
-now-stale overlay actions. The deletion then shows up in the diff of
+and parameters (inline, by `$ref`, or at path level), prunes the components
+nothing reaches any more, and removes the overlay actions and recorded hrefs of
+exactly what it deleted. It does not adopt moved docs URLs or delete prose whose
+target merely stopped resolving: a renamed path or tag looks the same as a
+removed one, and its prose wants moving, not deleting. The deletion then shows up in the diff of
 `openapi.yaml` where a reviewer sees it, instead of happening on every build.
 
 ## How the docs consume it
@@ -233,7 +236,9 @@ violated:
   the prose, reapply the overlay, and the result has to be the document again.
   Anything typed in directly fails, because the overlay does not put it back
 - **no `x-server-groups`**, or any other inherited root key declared dead
-- every tag used is declared and present in `tags-map.yaml`
+- every tag used is declared and present in `tags-map.yaml`, and **every
+  operation carries exactly one** — navigation, the href folder and the plane
+  check all assume it, and OpenAPI does not
 - **`docs-navigation.json` lists every operation exactly once**, in spec order,
   under the right tag — and no group scopes itself with the `tag` key Mintlify
   ignores
@@ -248,14 +253,18 @@ violated:
 - **every tag sits on one plane**, unless `planes.yaml` declares it as spanning
   two and says why
 - every overlay target resolves, and the overlaid result still validates
-- **the grounding gate**: any overlay action that writes prose must carry a
-  non-empty `claims` list, and its `text_digest` must match the prose it ships
+- **the grounding gate**: any overlay action that writes prose — any key the
+  build strips, so code samples and examples count, not only `summary` and
+  `description` — must carry a non-empty `claims` list, and its `text_digest`
+  must equal `build.prose_digest(build.written_prose(update))`. An empty digest
+  no longer passes
 
 `scripts/build.py` additionally refuses to run if a path is missing from
 `_project/planes.yaml`, classified there but absent from the spec, listed under
 two planes, or on a plane `_project/servers.yaml` does not define; if an
-operation carries a tag `tags-map.yaml` does not know; or if anything declared
-in `_project/drops.yaml` has come back.
+operation carries a tag `tags-map.yaml` does not know, or other than exactly one
+tag; if `tags-map.yaml` puts a tag in a group it does not declare; or if
+anything declared in `_project/drops.yaml` has come back.
 
 A code sample counts as prose here, which is not obvious. A sample asserts a
 base URL, an auth header and a set of fields worth sending — none of it checked
@@ -368,7 +377,12 @@ Three other workflows live under `.github/workflows/`:
 
 `scripts/emit_change_event.py` classifies what moved. The distinction that
 matters to the KB is `structure_changed` versus `prose_changed`: the shape
-moving may invalidate a claim, docs moving usually does not.
+moving may invalidate a claim, docs moving usually does not. An operation's
+shape includes every component it reaches through `$ref`, so a change to a
+shared schema is reported on each operation that uses it, and a tag rename
+(which moves only `tags` and `x-mint`) is not reported as structure. Precedence
+is structure, then claims (`provenance_changed`), then prose, then a digest
+change on its own.
 
 It also grades the diff with **oasdiff**, so the payload carries a reason rather
 than a boolean — `new-required-request-parameter` and
@@ -618,18 +632,15 @@ wanted.
   engineering.
 - **117 lint findings are baselined**, all inherited or carried in with ported
   structure. See the linting section.
-- **Lint fails on `path-params`**, and has since PR #3 (2026-09-18).
-  `POST /api-keys/{sub-type}` and `/api-keys/{id}` are the same template to
-  OpenAPI, which forbids that. It is not baselined, because it is a defect in
-  the URL design rather than inherited debt: either the create path changes or
-  the two are merged into one path item. Wants an API decision.
-- **One operation is documented as needing no credentials** —
-  `GET /model-configs/pricing/{provider}/{model}`, which the base declared with
-  `security: []`. Preserved rather than quietly reversed: making it require auth
-  is as much an unverified claim as leaving it public. `scripts/check.py` prints
-  it on every run. Since 2026-11-02 it also requires `workspace_id`, which sits
-  oddly with taking no credentials: either it needs auth after all or it should
-  not need a workspace. Wants engineering.
+- **`path-params` passes by putting a type where an id goes.** 3.0.1 merged
+  `POST /api-keys/{sub-type}` into the `/api-keys/{id}` path item, so the
+  create call now takes `user` or `service` in the slot the other three methods
+  use for a key's uuid, and its docs URL says `by-id`. The lint is satisfied;
+  the URL design question is not. Wants an API decision (OAS-16).
+- **The pricing endpoint now requires credentials.** 3.0.1 removed the
+  inherited `security: []` from `GET /model-configs/pricing/{provider}/{model}`,
+  so no operation is documented as public. Engineering has not confirmed it
+  (OAS-12).
 - **`workspace_id` is required on 80 operations, decided but not verified.**
   Vrushank, 2026-11-02: `WorkspaceIdQuery` is mandatory and a uuid wherever it
   appears, including every analytics operation and all of `/api-keys`, and the
@@ -651,8 +662,9 @@ wanted.
   tokens.
 - **`organisation_id` is gone as a parameter but survives as a response
   field.** Engineering's instruction was scoped to parameters, and it was
-  followed to that scope. Twenty component schemas still carry an
-  `organisation_id` property, three of them with it in `required`. Whether
+  followed to that scope. 3.0.1 removed it from the seven create
+  request bodies; 13 response schemas still carry an `organisation_id`
+  property, three of them with it in `required`. Whether
   those go too is a different question — removing a response field is a
   breaking change for anyone reading it, where removing a request parameter is
   not — and nobody has asked it. Wants engineering.
