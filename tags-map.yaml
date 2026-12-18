@@ -27,6 +27,12 @@
 # `group` assigns the tag to a top-level navigation group. `description` is
 # deliberately absent everywhere: tag prose is published documentation and is
 # authored in overlays/docs-prose.yaml under the grounding gate.
+#
+# `docs: false` keeps a tag's operations in openapi.yaml but off the docs site:
+# the build marks them `x-excluded: true` (Mintlify generates no page) and
+# leaves them out of docs-navigation.json, so docs-core never picks them up.
+# They are still public in this repository and still reach the KB. Delete the
+# line to publish them.
 
 groups:
   - id: inference
@@ -212,6 +218,11 @@ tags:
   - from: Logs
     to: Logs
     group: observability
+  # SCM analytics as albus serves it under /ai_gw/v2/logs (OAS-34). Off the
+  # docs site until Gateway engineering agrees it is a stable public contract.
+  - to: Logs > Analytics
+    group: observability
+    docs: false
   - from: Feedback
     to: Feedback
     group: observability

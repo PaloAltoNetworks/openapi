@@ -35,6 +35,9 @@
 #                           Portkey's server overrides
 #   workspace-service-1.0.0 -- engineering's Workspace Service API spec
 #                           (2026-11-03); its own host, not an AI Gateway plane
+#   albus-3cbaad1c1      -- read off albus's own SCM route mounts at that
+#                           commit (src/server.js:271, src/api/scm/routes.js:
+#                           37-38): routerScmWorkspace on /ai_gw/v2 (OAS-34)
 
 # Tags whose operations are deliberately not all on one plane. `check.py` fails
 # on any other tag that spans two, because the split was decided by capability
@@ -72,6 +75,33 @@ control-plane:
   "/analytics/groups/workspaces": vrushank.2026-11-02
   "/analytics/groups/users": inherited
   "/analytics/summary/cache": inherited
+  "/analytics/filter-boundaries": albus-3cbaad1c1
+  "/logs/charts/requests": albus-3cbaad1c1
+  "/logs/charts/cost": albus-3cbaad1c1
+  "/logs/charts/latency": albus-3cbaad1c1
+  "/logs/charts/tokens": albus-3cbaad1c1
+  "/logs/charts/users": albus-3cbaad1c1
+  "/logs/charts/user-trends": albus-3cbaad1c1
+  "/logs/charts/errors": albus-3cbaad1c1
+  "/logs/charts/error-trends": albus-3cbaad1c1
+  "/logs/charts/grouped-errors": albus-3cbaad1c1
+  "/logs/charts/error-category-trends": albus-3cbaad1c1
+  "/logs/charts/error-retry-chart": albus-3cbaad1c1
+  "/logs/charts/rescued-retries": albus-3cbaad1c1
+  "/logs/charts/cache-summary": albus-3cbaad1c1
+  "/logs/charts/cache-hit-trend": albus-3cbaad1c1
+  "/logs/charts/cache-response-time-trend": albus-3cbaad1c1
+  "/logs/charts/feedback-trend": albus-3cbaad1c1
+  "/logs/charts/feedback-score-distribution": albus-3cbaad1c1
+  "/logs/charts/feedback-weighted": albus-3cbaad1c1
+  "/logs/charts/feedback-models": albus-3cbaad1c1
+  "/logs/groups/users": albus-3cbaad1c1
+  "/logs/groups/ai-models": albus-3cbaad1c1
+  "/logs/groups/mcp": albus-3cbaad1c1
+  "/logs/groups/a2a": albus-3cbaad1c1
+  "/logs/groups/metadata/{metadataKey}": albus-3cbaad1c1
+  "/logs/groups/signals/{signalName}": albus-3cbaad1c1
+  "/logs/groups/{groupBy}": albus-3cbaad1c1
   "/api-keys": inherited
   "/api-keys/{id}": inherited
   "/api-keys/{id}/rotate": inherited

@@ -160,6 +160,33 @@ hrefs:
   DELETE /mcp-servers/{mcpServerId}/connections: /aigw/api-reference/mcp-servers/connections/mcp-server-connections-delete
   POST /logs: /aigw/api-reference/logs/post-logs
   GET /logs/{logId}: /aigw/api-reference/logs/get-logs-by-log-id
+  GET /logs/charts/requests: /aigw/api-reference/logs/analytics/get-log-analytics-chart-requests
+  GET /logs/charts/cost: /aigw/api-reference/logs/analytics/get-log-analytics-chart-cost
+  GET /logs/charts/latency: /aigw/api-reference/logs/analytics/get-log-analytics-chart-latency
+  GET /logs/charts/tokens: /aigw/api-reference/logs/analytics/get-log-analytics-chart-tokens
+  GET /logs/charts/users: /aigw/api-reference/logs/analytics/get-log-analytics-chart-users
+  GET /logs/charts/user-trends: /aigw/api-reference/logs/analytics/get-log-analytics-chart-user-trends
+  GET /logs/charts/errors: /aigw/api-reference/logs/analytics/get-log-analytics-chart-errors
+  GET /logs/charts/error-trends: /aigw/api-reference/logs/analytics/get-log-analytics-chart-error-trends
+  GET /logs/charts/grouped-errors: /aigw/api-reference/logs/analytics/get-log-analytics-chart-grouped-errors
+  GET /logs/charts/error-category-trends: /aigw/api-reference/logs/analytics/get-log-analytics-chart-error-category-trends
+  GET /logs/charts/error-retry-chart: /aigw/api-reference/logs/analytics/get-log-analytics-chart-error-retries
+  GET /logs/charts/rescued-retries: /aigw/api-reference/logs/analytics/get-log-analytics-chart-rescued-retries
+  GET /logs/charts/cache-summary: /aigw/api-reference/logs/analytics/get-log-analytics-chart-cache-summary
+  GET /logs/charts/cache-hit-trend: /aigw/api-reference/logs/analytics/get-log-analytics-chart-cache-hit-trend
+  GET /logs/charts/cache-response-time-trend: /aigw/api-reference/logs/analytics/get-log-analytics-chart-cache-response-time-trend
+  GET /logs/charts/feedback-trend: /aigw/api-reference/logs/analytics/get-log-analytics-chart-feedback-trend
+  GET /logs/charts/feedback-score-distribution: /aigw/api-reference/logs/analytics/get-log-analytics-chart-feedback-score-distribution
+  GET /logs/charts/feedback-weighted: /aigw/api-reference/logs/analytics/get-log-analytics-chart-feedback-weighted
+  GET /logs/charts/feedback-models: /aigw/api-reference/logs/analytics/get-log-analytics-chart-feedback-models
+  GET /logs/groups/users: /aigw/api-reference/logs/analytics/get-log-analytics-group-users
+  GET /logs/groups/ai-models: /aigw/api-reference/logs/analytics/get-log-analytics-group-ai-models
+  GET /logs/groups/mcp: /aigw/api-reference/logs/analytics/get-log-analytics-group-mcp
+  GET /logs/groups/a2a: /aigw/api-reference/logs/analytics/get-log-analytics-group-a2a
+  GET /logs/groups/metadata/{metadataKey}: /aigw/api-reference/logs/analytics/get-log-analytics-group-by-metadata
+  GET /logs/groups/signals/{signalName}: /aigw/api-reference/logs/analytics/get-log-analytics-group-by-signal
+  GET /logs/groups/{groupBy}: /aigw/api-reference/logs/analytics/get-log-analytics-group-by
+  GET /analytics/filter-boundaries: /aigw/api-reference/logs/analytics/get-analytics-filter-boundaries
   GET /api-keys: /aigw/api-reference/api-keys/get-api-keys
   PUT /api-keys/{id}: /aigw/api-reference/api-keys/put-api-keys-by-id
   GET /api-keys/{id}: /aigw/api-reference/api-keys/get-api-keys-by-id
