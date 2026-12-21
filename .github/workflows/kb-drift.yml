@@ -38,12 +38,15 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # The payload goes through an environment variable, not into the script
+      # text: interpolated into a heredoc, a claim containing a line that
+      # matched the delimiter would have ended it and run the rest as shell.
       - name: Validate the inbound payload
         if: ${{ github.event_name == 'repository_dispatch' }}
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
         run: |
-          cat <<'JSON' > /tmp/inbound.json
-          ${{ toJSON(github.event.client_payload) }}
-          JSON
+          printf '%s' "$PAYLOAD" > /tmp/inbound.json
           python - <<'PY'
           import json
           from jsonschema import validate
@@ -53,13 +56,23 @@ jobs:
           print(f"inbound payload valid: {len(payload['claims'])} claim(s)")
           PY
 
+      # The payload's claims are checked, not just validated: they override the
+      # manifest (they are newer), and with no manifest they are still enough to
+      # check every operation that cites one of them.
       - name: Check for drift
         id: drift
         continue-on-error: true
         run: |
+          changed=()
+          if [ -f /tmp/inbound.json ]; then
+            changed=(--changed-claims /tmp/inbound.json)
+          fi
           if [ -n "$KB_MANIFEST_URL" ]; then
-            python scripts/drift.py --manifest-url "$KB_MANIFEST_URL" \
+            python scripts/drift.py --manifest-url "$KB_MANIFEST_URL" "${changed[@]}" \
               --json build/drift.json | tee /tmp/drift.txt
+          elif [ ${#changed[@]} -gt 0 ]; then
+            echo "KB_MANIFEST_URL is not set; checking the payload's claims only." | tee /tmp/drift.txt
+            python scripts/drift.py "${changed[@]}" --json build/drift.json | tee -a /tmp/drift.txt
           else
             echo "KB_MANIFEST_URL is not set (Q2, KB access)." | tee /tmp/drift.txt
             echo "Reporting grounding coverage only." | tee -a /tmp/drift.txt

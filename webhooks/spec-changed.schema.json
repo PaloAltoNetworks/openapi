@@ -36,8 +36,19 @@
           "method": { "enum": ["get", "put", "post", "delete", "options", "head", "patch", "trace"] },
           "path": { "type": "string" },
           "change": {
-            "description": "structure_changed is the case the KB most needs: the shape moved, so any claim describing its behaviour may now be stale.",
-            "enum": ["added", "removed", "structure_changed", "prose_changed", "provenance_changed"]
+            "description": "structure_changed is the case the KB most needs: the shape moved, so any claim describing its behaviour may now be stale. moved means the operation's method or path changed and `previous` says from where; its claims should follow it rather than be dropped.",
+            "enum": ["added", "removed", "moved", "structure_changed", "prose_changed", "provenance_changed"]
+          },
+          "previous": {
+            "description": "Only on `moved`: where the operation was before. structure_changed is true when its shape changed as well as its address.",
+            "type": "object",
+            "required": ["method", "path", "structure_changed"],
+            "additionalProperties": false,
+            "properties": {
+              "method": { "enum": ["get", "put", "post", "delete", "options", "head", "patch", "trace"] },
+              "path": { "type": "string" },
+              "structure_changed": { "type": "boolean" }
+            }
           },
           "breaking": {
             "description": "True when oasdiff graded any change to this operation as breaking. This is the signal the KB should act on: a claim describing this operation's behaviour is likely now false.",

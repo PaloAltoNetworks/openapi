@@ -341,6 +341,13 @@ Prose and provenance are written in one action so they cannot drift apart.
 `origin_kind` and `text_digest` are also what make echo protection work if a
 description is ever machine-drafted.
 
+The overlay is provenance's only home. `scripts/build.py` resets every
+operation's `x-airs-provenance` to the empty scaffold and reapplies the overlay,
+exactly as it does for prose, and `scripts/check.py` fails if `openapi.yaml`
+cites a claim the overlay does not. A claim taken out of the overlay therefore
+leaves the published document too. It used to linger there, and
+`scripts/drift.py` reconciled the two copies with different rules.
+
 ## Provenance and drift
 
 The specification is a **second trusted source**, authoritative in its own
@@ -366,7 +373,7 @@ Bidirectional and webhook-driven. Polling is the backstop, not the mechanism.
 | spec → KB | push to `main` touching `openapi.yaml` or `overlays/` | `notify-kb.yml` | POSTs `spec.changed`; the KB marks cited claims for review |
 | spec → docs | push to `main` touching `docs-navigation.json` (or `workflow_dispatch`) | `notify-docs.yml` | Sends `repository_dispatch` `spec-updated` to `Portkey-AI/docs-core`, whose `sync-api-nav.yml` `apply` job opens the `docs.json` pull request at once instead of at 06:00 UTC |
 | spec → KB (changelog) | PR merged to `main` (or `workflow_dispatch`) | `kb-changelog-check.yml` | Builds a `POST /v1/write/ingest_source` request for changed operations and uploads it as the `kb-changelog-check` artifact for the KB side to pull |
-| KB → spec | `repository_dispatch`, type `kb-claims-changed` | `kb-drift.yml` | Runs the drift check, opens an issue |
+| KB → spec | `repository_dispatch`, type `kb-claims-changed` | `kb-drift.yml` | Runs the drift check with the payload's claims overriding the manifest (or alone, without one), opens an issue |
 | backstop | weekly cron | `kb-drift.yml` | Catches a missed webhook |
 
 Three other workflows live under `.github/workflows/`:
@@ -384,6 +391,14 @@ shared schema is reported on each operation that uses it, and a tag rename
 is structure, then claims (`provenance_changed`), then prose, then a digest
 change on its own.
 
+A renamed path is reported once, as `moved`, with `previous` giving the old
+method and path and whether the shape changed too, so the KB can move the
+claims instead of dropping them. Operations are paired by `operationId`, or
+otherwise by the same method and the same structure of the operation itself
+(path parameter names aside) when exactly one removed and one added operation
+match. Anything ambiguous stays `removed` plus `added`. On PR #13's commit this
+pairs `POST /api-keys/{sub-type}` with `POST /api-keys/{id}`.
+
 It also grades the diff with **oasdiff**, so the payload carries a reason rather
 than a boolean — `new-required-request-parameter` and
 `api-path-removed-without-deprecation` tell the KB far more than "structure
@@ -394,17 +409,19 @@ change, and this repository is not where that is decided.
 ```bash
 scripts/emit_change_event.py --base HEAD~1 --head HEAD -o build/event.json
 scripts/drift.py --manifest kb-manifest.json      # or --manifest-url
+scripts/drift.py --changed-claims inbound.json    # a kb-claims-changed payload
 scripts/drift.py --dry-run                        # no KB: coverage only
 ```
 
-`scripts/drift.py` reports six kinds of finding, each confirmed to fire against
-a synthetic manifest:
+`scripts/drift.py` reads provenance from `openapi.yaml` only (see above). It
+reports seven kinds of finding, each covered in `tests/test_kb_sync.py`:
 
 | Finding | Meaning |
 |---|---|
-| `unknown-claim` | The spec cites a claim the KB does not have |
+| `unknown-claim` | The spec cites a claim the KB does not have. Only against a full manifest: a payload lists only what moved |
 | `revision-drift` | The KB moved and the spec did not, or the reverse |
-| `unaccepted-claim` | Cited claim is retracted, superseded or draft |
+| `unaccepted-claim` | Cited claim is retracted, superseded or draft. A superseded one names its successor, from the successor's `supersedes` |
+| `unpinned-claim` | A claim cited with no `revision`, so the KB moving on it cannot be seen |
 | `orphan-claim` | KB holds an API-domain claim nothing cites |
 | `ungrounded` | Prose written with no claim behind it |
 | `stale-digest` | Prose edited after grounding, digest left behind |
