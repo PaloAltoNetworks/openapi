@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.1 · 21 December 2026
+
+The API contract and this document now have separate version numbers (`OAS-40`).
+
+- **`info.version` is the API contract version**, read from the new `API_VERSION` file, which engineering owns. It starts at 3.1.0, the value already published, so the docs site shows no change. From now on it moves only when the contract does.
+- **`info.x-document-revision` is the document revision**, read from `VERSION`. CHANGELOG.md headings, `v<VERSION>` tags and GitHub Releases follow it, and any published change raises it, prose included. This entry is 3.1.1 because the document changed. The API did not.
+- **A breaking change now needs a decision.** On a pull request, `scripts/changelog.py contract` fails on any oasdiff error-level change unless the major version in `API_VERSION` goes up, or the top CHANGELOG.md section has a `Breaking (accepted): <reason>` bullet. Release notes now state the API contract version.
+
 ## 3.1.0 · 18 December 2026
 
 SCM analytics in the spec, kept off the docs site until Gateway engineering confirms them as a public contract (`OAS-34`, `OAS-30`).

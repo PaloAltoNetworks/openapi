@@ -797,13 +797,16 @@ def build(dry_run: bool = False, do_drops: bool = False,
         check_drops(spec, drops)
 
     # --- info -------------------------------------------------------------
-    # info.version is read from root VERSION so there is one source of truth
-    # across the published specification, CHANGELOG.md, and GitHub Releases.
+    # Two numbers, two owners (OAS-40). info.version is the API contract, from
+    # API_VERSION: it is what Mintlify shows and SDK generators read, so it
+    # moves only when the contract does. x-document-revision is this document's
+    # release, from VERSION, which CHANGELOG.md and GitHub Releases follow.
     # Contact, license and terms are absent because they are assertions about
     # this API's governance that nothing here supports.
     spec["info"] = {
         "title": "Prisma AIRS AI Gateway API",
-        "version": changelog.read_version(),
+        "version": changelog.read_api_version(),
+        "x-document-revision": changelog.read_version(),
         "description": "",
     }
 

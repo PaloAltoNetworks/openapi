@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""Validate VERSION, CHANGELOG.md, and openapi.yaml info.version consistency.
+"""The two version numbers, and the CHANGELOG.md they are released with.
+
+Two things change here and they are versioned separately (OAS-40):
+
+  API_VERSION   the API contract. Published as `info.version`, which is what
+                Mintlify shows and SDK generators read. Engineering's. It moves
+                only when the contract does, and a breaking change needs a major
+                bump or a recorded acceptance (`contract`, below).
+  VERSION       the document revision. Published as `info.x-document-revision`;
+                the CHANGELOG.md headings, the `v<VERSION>` tags and the GitHub
+                Releases follow it. Docs'. Any change to what is published
+                raises it, prose included.
+
+They used to be one number, so a prose edit bumped "the API version" and 86
+breaking changes left it at 3.0.0.
 
 Shared Watson + AI User Portal changelog format:
     ## X.Y.Z · D Month YYYY
@@ -8,20 +22,25 @@ Usage:
     python scripts/changelog.py check
     python scripts/changelog.py notes [version]
     python scripts/changelog.py bumped <base-ref>
+    python scripts/changelog.py contract <base-ref> [--require-oasdiff]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "VERSION"
+API_VERSION_FILE = ROOT / "API_VERSION"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 SPEC_FILE = ROOT / "openapi.yaml"
 
@@ -73,6 +92,16 @@ def parse_semver(version: str) -> tuple[int, int, int]:
 
 def is_newer(a: str, b: str) -> bool:
     return parse_semver(a) > parse_semver(b)
+
+
+# A CHANGELOG.md bullet that accepts a breaking change without a major bump:
+#   - **Breaking (accepted):** why this is right and who agreed.
+ACCEPTED_BREAKING_RE = re.compile(
+    r"^[ \t]*[-*]?[ \t]*\**Breaking \(accepted\):?\**:?[ \t]*[^\s*:]", re.MULTILINE)
+
+
+def read_api_version(api_version_path: Path = API_VERSION_FILE) -> str:
+    return read_version(api_version_path)
 
 
 def read_version(version_path: Path = VERSION_FILE) -> str:
@@ -132,14 +161,28 @@ def validate_version_and_changelog(
     version_path: Path = VERSION_FILE,
     changelog_path: Path = CHANGELOG_FILE,
     spec_path: Path | None = SPEC_FILE,
-    spec_version: str | None = None,
+    spec_info: dict | None = None,
+    api_version_path: Path | None = None,
 ) -> tuple[list[str], list[dict[str, str]], str | None]:
-    """Validate VERSION, CHANGELOG.md, and optional openapi.yaml info.version.
+    """Validate VERSION, API_VERSION, CHANGELOG.md, and openapi.yaml's info.
+
+    info.version must be API_VERSION and info.x-document-revision must be
+    VERSION. API_VERSION defaults to the file beside VERSION.
 
     Returns (problems, releases, version).
     """
     problems: list[str] = []
     version: str | None = None
+    api_version: str | None = None
+    api_version_path = api_version_path or version_path.parent / "API_VERSION"
+    if not api_version_path.exists():
+        problems.append(f"{api_version_path.name} does not exist")
+    else:
+        raw_api = api_version_path.read_text(encoding="utf-8").strip()
+        if SEMVER_RE.match(raw_api):
+            api_version = raw_api
+        else:
+            problems.append(f"{api_version_path.name} is {raw_api!r}; expected X.Y.Z")
 
     if not version_path.exists():
         problems.append(f"{version_path.name} does not exist")
@@ -196,18 +239,23 @@ def validate_version_and_changelog(
                     f"{prev_v} is listed above {curr_v}; releases must be newest first"
                 )
 
-    resolved_spec_version = spec_version
-    if resolved_spec_version is None and spec_path is not None and spec_path.exists():
+    info = spec_info
+    if info is None and spec_path is not None and spec_path.exists():
         doc = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
-        if isinstance(doc, dict) and isinstance(doc.get("info"), dict):
-            resolved_spec_version = str(doc["info"].get("version", ""))
-        else:
-            resolved_spec_version = ""
+        info = doc.get("info") if isinstance(doc, dict) else None
+        info = info if isinstance(info, dict) else {}
 
-    if version is not None and resolved_spec_version is not None:
-        if resolved_spec_version != version:
+    if info is not None:
+        published_api = str(info.get("version", ""))
+        published_rev = str(info.get("x-document-revision", ""))
+        if api_version is not None and published_api != api_version:
             problems.append(
-                f"openapi.yaml info.version is {resolved_spec_version!r}, "
+                f"openapi.yaml info.version is {published_api!r}, expected "
+                f"{api_version!r} from API_VERSION (run scripts/build.py)"
+            )
+        if version is not None and published_rev != version:
+            problems.append(
+                f"openapi.yaml info.x-document-revision is {published_rev!r}, "
                 f"expected {version!r} from VERSION (run scripts/build.py)"
             )
 
@@ -302,6 +350,93 @@ def check_bumped(
     return True, f"Version raised {base_version} -> {current_version} for: {', '.join(triggered)}."
 
 
+def oasdiff_breaking_errors(base_text: str, head_path: Path) -> list[dict] | None:
+    """oasdiff's error-level (breaking) findings, or None if oasdiff is absent."""
+    if not shutil.which("oasdiff"):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        base_file = Path(tmp) / "base.yaml"
+        base_file.write_text(base_text, encoding="utf-8")
+        proc = subprocess.run(
+            ["oasdiff", "breaking", str(base_file), str(head_path), "-f", "json"],
+            capture_output=True, text=True,
+        )
+    # Non-zero is how oasdiff says it found something; only bad output is an error.
+    try:
+        found = json.loads(proc.stdout) if proc.stdout.strip() else []
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"could not parse oasdiff output: {proc.stderr[:300]}") from exc
+    return [f for f in found or [] if f.get("level") == 3]
+
+
+def check_contract(
+    base_ref: str,
+    *,
+    cwd: Path = ROOT,
+    api_version_path: Path = API_VERSION_FILE,
+    changelog_path: Path = CHANGELOG_FILE,
+    spec_path: Path = SPEC_FILE,
+    require_oasdiff: bool = False,
+    breaking: list[dict] | None = None,
+) -> tuple[bool, str]:
+    """A breaking change needs a major API_VERSION bump or a recorded acceptance.
+
+    Breaking is oasdiff's error level. A breaking change is sometimes the right
+    change -- this repository does not decide that -- so a major bump is not
+    the only way through: a `Breaking (accepted): <reason>` bullet in the top
+    CHANGELOG.md section records that it was decided, and by whom. What is no
+    longer possible is a breaking change nobody noticed, which is how 86 of
+    them reached 3.0.0.
+
+    Also: API_VERSION never goes down. `breaking` is for tests; normally oasdiff
+    is run against the base revision's openapi.yaml.
+    """
+    head_api = read_api_version(api_version_path)
+    base_api_raw = git_file_at_ref(base_ref, api_version_path.name, cwd=cwd)
+    base_api = base_api_raw.strip() if base_api_raw else None
+    if base_api and SEMVER_RE.match(base_api) and parse_semver(head_api) < parse_semver(base_api):
+        return False, f"API_VERSION went down: {base_api} -> {head_api}."
+
+    if breaking is None:
+        base_spec = git_file_at_ref(base_ref, SPEC_FILE.name, cwd=cwd)
+        if base_spec is None:
+            return True, f"No openapi.yaml on {base_ref}; nothing to compare."
+        breaking = oasdiff_breaking_errors(base_spec, spec_path)
+        if breaking is None:
+            if require_oasdiff:
+                return False, "oasdiff is not installed, and this check requires it."
+            return True, "oasdiff is not installed; breaking changes were not checked."
+
+    if not breaking:
+        return True, "No breaking changes."
+
+    listed = "\n".join(
+        f"  - {b.get('operation', '').upper()} {b.get('path', '')}: {b.get('text', '')} [{b.get('id')}]"
+        for b in breaking[:20]
+    )
+    if base_api is None:
+        major_bumped = False
+        how = f"API_VERSION is new at {head_api}"
+    else:
+        major_bumped = parse_semver(head_api)[0] > parse_semver(base_api)[0]
+        how = f"API_VERSION {base_api} -> {head_api}"
+    if major_bumped:
+        return True, f"{len(breaking)} breaking change(s), major version raised ({how})."
+
+    releases = parse_releases(changelog_path.read_text(encoding="utf-8"))
+    top = releases[0]["body"] if releases else ""
+    if ACCEPTED_BREAKING_RE.search(top):
+        return True, (f"{len(breaking)} breaking change(s) accepted in the top "
+                      f"CHANGELOG.md section ({how}).")
+    return False, (
+        f"{len(breaking)} breaking change(s), and the API major version was not "
+        f"raised ({how}):\n{listed}\n"
+        "Either raise the major version in API_VERSION and run scripts/build.py, "
+        "or, if the break is deliberate, add a bullet to the top CHANGELOG.md "
+        "section:\n  - **Breaking (accepted):** <why, and who agreed>"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -317,6 +452,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     bumped_p.add_argument("base_ref", help="git ref to diff against (e.g. origin/main)")
 
+    contract_p = sub.add_parser(
+        "contract",
+        help="fail on a breaking change without a major API_VERSION bump or an acceptance",
+    )
+    contract_p.add_argument("base_ref", help="git ref to diff against (e.g. origin/main)")
+    contract_p.add_argument("--require-oasdiff", action="store_true",
+                            help="fail, rather than skip, when oasdiff is missing (CI)")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "check":
@@ -327,8 +470,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {p}", file=sys.stderr)
             return 1
         print(
-            f"Changelog check passed: VERSION {version}, "
-            f"{len(releases)} release(s) in CHANGELOG.md."
+            f"Changelog check passed: VERSION {version}, API_VERSION "
+            f"{read_api_version()}, {len(releases)} release(s) in CHANGELOG.md."
         )
         return 0
 
@@ -338,8 +481,17 @@ def main(argv: list[str] | None = None) -> int:
         except (FileNotFoundError, ValueError, KeyError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        sys.stdout.write(body + "\n")
+        sys.stdout.write(f"API contract version: `{read_api_version()}`\n\n{body}\n")
         return 0
+
+    if args.cmd == "contract":
+        try:
+            ok, message = check_contract(args.base_ref, require_oasdiff=args.require_oasdiff)
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(message, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
 
     if args.cmd == "bumped":
         ok, message = check_bumped(args.base_ref)

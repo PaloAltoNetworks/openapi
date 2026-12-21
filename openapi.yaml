@@ -7,6 +7,7 @@ openapi: 3.0.0
 info:
   title: Prisma AIRS AI Gateway API
   version: 3.1.0
+  x-document-revision: 3.1.1
   description: ''
 servers:
 - url: https://aigw.portkey.ai/v1

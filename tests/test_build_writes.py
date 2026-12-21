@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-COPY = ["openapi.yaml", "overlays", "_project", "tags-map.yaml", "VERSION",
+COPY = ["openapi.yaml", "overlays", "_project", "tags-map.yaml", "VERSION", "API_VERSION",
         "CHANGELOG.md", "scripts", "docs-navigation.json", "build-report.txt"]
 WATCHED = ["openapi.yaml", "overlays/docs-prose.yaml", "_project/hrefs.yaml",
            "docs-navigation.json", "build-report.txt"]
