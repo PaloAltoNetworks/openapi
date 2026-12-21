@@ -15,6 +15,7 @@ the specification did not.
 Usage:
     scripts/drift.py --manifest kb-manifest.json
     scripts/drift.py --manifest-url https://kb.example/claims.json
+    scripts/drift.py --changed-claims payload.json   # a kb-claims-changed webhook
     scripts/drift.py --dry-run        # no KB: report grounding coverage only
 """
 
@@ -29,11 +30,10 @@ from pathlib import Path
 import fastyaml as yaml  # libyaml-backed safe_load / safe_dump
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build import jsonpath_for, operations, prose_digest, written_prose  # noqa: E402
+from build import operations, prose_digest, written_prose  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = ROOT / "openapi.yaml"
-OVERLAY_DIR = ROOT / "overlays"
 
 
 def load_manifest(path: Path | None, url: str | None):
@@ -46,114 +46,134 @@ def load_manifest(path: Path | None, url: str | None):
     return None
 
 
-def overlay_prose():
-    """Prose keyed by overlay target, with the provenance written beside it."""
-    entries = {}
-    for path in sorted(OVERLAY_DIR.glob("*.yaml")):
-        doc = yaml.safe_load(path.read_text()) or {}
-        for action in doc.get("actions", []):
-            update = action.get("update", {}) or {}
-            entries[action["target"]] = {
-                "file": path.name,
-                "prose": written_prose(update),
-                "provenance": update.get("x-airs-provenance") or {},
-            }
-    return entries
+def load_changed_claims(path: Path | None) -> dict[str, dict]:
+    """The claims a `kb-claims-changed` payload reports, as manifest entries.
+
+    The webhook used to be validated and then thrown away: the run refetched
+    the whole manifest and never looked at what the KB said had moved. The
+    payload is now read. Its entries are newer than any manifest fetched in the
+    same run, so they win, and with no manifest at all they are still enough to
+    check every operation that cites one of them.
+    """
+    if not path:
+        return {}
+    payload = json.loads(path.read_text())
+    return {
+        c["id"]: {k: c.get(k) for k in ("revision", "status", "supersedes")}
+        for c in payload.get("claims") or []
+    }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--manifest", type=Path)
-    parser.add_argument("--manifest-url")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--json", type=Path, help="write the findings as JSON")
-    args = parser.parse_args()
+def find_drift(spec, manifest: dict | None, changed: dict[str, dict]):
+    """Findings and coverage for one revision of the published specification.
 
-    spec = yaml.safe_load(SPEC.read_text())
-    prose = overlay_prose()
-    manifest = load_manifest(args.manifest, args.manifest_url)
-
-    ops = list(operations(spec))
+    One copy of provenance: openapi.yaml's. build.py resets it and reapplies
+    the overlay on every run, and check.py fails if the two differ, so reading
+    the overlay as well only gave this script two copies to reconcile -- which
+    it did with different rules, the orphan check reading one and the rest
+    reading both.
+    """
     findings: list[dict] = []
+    stats = {"operations": 0, "grounded": 0, "written": 0, "cite_changed": 0}
 
     def flag(kind: str, where: str, detail: str) -> None:
         findings.append({"kind": kind, "where": where, "detail": detail})
 
-    grounded = 0
-    written = 0
+    full = (manifest or {}).get("claims", {})
+    known = {**full, **changed}
+    # A claim names what it replaced; the reverse is what a citing operation
+    # needs, so a superseded citation can say where to go.
+    superseded_by = {meta["supersedes"]: cid for cid, meta in known.items()
+                     if meta.get("supersedes")}
 
-    for path, method, op in ops:
+    for path, method, op in operations(spec):
+        stats["operations"] += 1
         where = f"{method.upper()} {path}"
         prov = op.get("x-airs-provenance") or {}
         claims = prov.get("claims") or []
-        # The same target spelling the build writes; a second hand-rolled copy
-        # here skipped its quote escaping and would have silently missed.
-        entry = prose.get(jsonpath_for(path, method), {})
-        text = entry.get("prose") or {}
-        overlay_prov = entry.get("provenance") or {}
-        overlay_claims = overlay_prov.get("claims") or []
+        prose = written_prose(op)
 
-        if text:
-            written += 1
+        if prose:
+            stats["written"] += 1
+        if claims:
+            stats["grounded"] += 1
+        if any(c.get("id") in changed for c in claims):
+            stats["cite_changed"] += 1
 
         # Prose exists but rests on nothing. The failure the split exists to stop.
-        if text and not overlay_claims:
-            flag("ungrounded", where, "overlay writes prose with no claim")
-
+        if prose and not claims:
+            flag("ungrounded", where, "prose with no claim")
         # Prose was edited without re-grounding it.
-        if text and overlay_claims:
-            if overlay_prov.get("text_digest") != prose_digest(text):
-                flag("stale-digest", where,
-                     "text_digest does not match the prose it ships")
+        if prose and claims and prov.get("text_digest") != prose_digest(prose):
+            flag("stale-digest", where, "text_digest does not match the prose it ships")
 
-        if claims or overlay_claims:
-            grounded += 1
-
-        if manifest is None:
-            continue
-
-        known = manifest.get("claims", {})
-        # The same claim is normally cited in both openapi.yaml and the overlay.
-        # Deduplicate so one drifted claim is one finding, not two.
-        seen = {
-            (c.get("id"), c.get("revision"))
-            for c in list(claims) + list(overlay_claims)
-        }
-        for cid, revision in sorted(seen, key=lambda t: (t[0] or "", t[1] or "")):
-            claim = {"id": cid, "revision": revision}
+        for claim in claims:
+            cid, cited = claim.get("id"), claim.get("revision")
+            # Without a revision, the KB moving is invisible: revision-drift
+            # needs both sides.
+            if not cited:
+                flag("unpinned-claim", where,
+                     f"cites {cid} with no revision, so drift on it cannot be seen")
             if cid not in known:
-                flag("unknown-claim", where, f"cites {cid}, absent from the KB manifest")
+                # A payload lists only what moved, so absence from it says
+                # nothing; only a full manifest makes a claim unknown.
+                if manifest is not None:
+                    flag("unknown-claim", where, f"cites {cid}, absent from the KB manifest")
                 continue
             kb = known[cid]
             if kb.get("status") != "accepted":
-                flag("unaccepted-claim", where,
-                     f"cites {cid}, which the KB now reports as {kb.get('status')}")
-            cited = claim.get("revision")
+                detail = f"cites {cid}, which the KB now reports as {kb.get('status')}"
+                if cid in superseded_by:
+                    successor = superseded_by[cid]
+                    rev = known[successor].get("revision")
+                    detail += f"; superseded by {successor}" + (f" at {rev}" if rev else "")
+                flag("unaccepted-claim", where, detail)
             if cited and kb.get("revision") and cited != kb["revision"]:
                 flag("revision-drift", where,
                      f"cites {cid} at {cited}; the KB is at {kb['revision']}")
 
     # Claims the KB holds that nothing in the specification cites. Not a defect
     # on its own -- most claims are not about the API -- so it is reported only
-    # when the KB marks a claim as belonging to the spec's domain.
+    # when the KB marks a claim as belonging to the spec's domain, and only
+    # against a full manifest.
     if manifest:
-        cited = {
+        cited_ids = {
             c.get("id")
-            for _, _, op in ops
+            for _, _, op in operations(spec)
             for c in (op.get("x-airs-provenance") or {}).get("claims") or []
         }
-        for cid, meta in manifest.get("claims", {}).items():
-            if meta.get("domain") == "api" and cid not in cited:
+        for cid, meta in full.items():
+            if meta.get("domain") == "api" and cid not in cited_ids:
                 flag("orphan-claim", cid,
                      "KB marks this claim as API-domain, but no operation cites it")
 
+    return findings, stats
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--manifest-url")
+    parser.add_argument("--changed-claims", type=Path,
+                        help="a kb-claims-changed payload; its claims override the manifest")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--json", type=Path, help="write the findings as JSON")
+    args = parser.parse_args()
+
+    spec = yaml.safe_load(SPEC.read_text())
+    manifest = load_manifest(args.manifest, args.manifest_url)
+    changed = load_changed_claims(args.changed_claims)
+    findings, stats = find_drift(spec, manifest, changed)
+
     # --- report -----------------------------------------------------------
-    total = len(ops)
-    print(f"operations              {total}")
-    print(f"with a claim reference  {grounded}")
-    print(f"with written prose      {written}")
+    print(f"operations              {stats['operations']}")
+    print(f"with a claim reference  {stats['grounded']}")
+    print(f"with written prose      {stats['written']}")
     print(f"KB manifest             "
-          f"{'not supplied (coverage only)' if manifest is None else 'loaded'}")
+          f"{'not supplied' if manifest is None else 'loaded'}")
+    if args.changed_claims:
+        print(f"changed claims          {len(changed)} from the payload, cited by "
+              f"{stats['cite_changed']} operation(s)")
     print()
 
     if args.json:
@@ -161,7 +181,7 @@ def main() -> int:
         args.json.write_text(json.dumps(findings, indent=2) + "\n")
 
     if not findings:
-        if manifest is None and not args.dry_run:
+        if manifest is None and not changed and not args.dry_run:
             print("no KB manifest: nothing to compare against")
             return 0
         print("no drift detected")

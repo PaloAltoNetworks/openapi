@@ -227,6 +227,26 @@ def strip_prose(node, keywords: bool = True) -> int:
     return removed
 
 
+# What an operation's provenance is before the overlay grounds it.
+PROVENANCE_SCAFFOLD = {"claims": [], "origin_kind": "human", "text_digest": ""}
+
+
+def reset_provenance(spec) -> None:
+    """Put every operation's x-airs-provenance back to the empty scaffold, so
+    the overlay is its only source.
+
+    Provenance belongs to the prose it grounds, and the prose is overlay-owned:
+    stripped and reapplied on every build. Provenance used to be kept instead
+    (setdefault "only where it is missing"), so the published copy was a second
+    store of record. Removing a claim from the overlay left it cited in
+    openapi.yaml, and drift.py read both copies and reconciled them with
+    different rules. Reset in place, so the key keeps its position and a
+    rebuild reorders nothing.
+    """
+    for _, _, op in operations(spec):
+        op["x-airs-provenance"] = copy.deepcopy(PROVENANCE_SCAFFOLD)
+
+
 def written_prose(node, keywords: bool = True, pointer: str = "") -> dict[str, object]:
     """Every non-empty prose value in `node`, keyed by JSON pointer.
 
@@ -749,6 +769,7 @@ def build(dry_run: bool = False, do_drops: bool = False,
 
     # Prose comes back at the end, from the overlay and only from the overlay.
     stripped = strip_prose(spec)
+    reset_provenance(spec)
     for root_key in sorted(DROP_ROOT_KEYS & set(spec)):
         del spec[root_key]
         print(f"removed root key {root_key} -- inherited residue, read by nothing")
@@ -824,16 +845,12 @@ def build(dry_run: bool = False, do_drops: bool = False,
     # --- provenance scaffolding -------------------------------------------
     # Without a claim reference on an operation, nothing can tell that the KB
     # moved and the specification did not. The scaffold goes in even while the
-    # claims are empty -- but only where it is missing, because an operation
-    # that has been grounded carries a real digest here.
+    # claims are empty; reset_provenance put it on every operation that
+    # existed, and the overlay fills in the grounded ones at the end.
     for _, _, op in operations(spec):
         op.setdefault("summary", "")
         op.setdefault("description", "")
-        op.setdefault("x-airs-provenance", {
-            "claims": [],
-            "origin_kind": "human",
-            "text_digest": "",
-        })
+        op.setdefault("x-airs-provenance", copy.deepcopy(PROVENANCE_SCAFFOLD))
 
     # --- Mintlify --------------------------------------------------------
     spec["x-mint"] = {
@@ -1078,11 +1095,7 @@ def overlay_stubs(spec, dry_run: bool = False) -> int:
         wanted.append((jsonpath_for(path_, method), {
             "summary": "",
             "description": "",
-            "x-airs-provenance": {
-                "claims": [],
-                "origin_kind": "human",
-                "text_digest": "",
-            },
+            "x-airs-provenance": copy.deepcopy(PROVENANCE_SCAFFOLD),
         }))
 
     new = [{"target": t, "update": u} for t, u in wanted if t not in have]

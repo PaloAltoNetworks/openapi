@@ -144,6 +144,14 @@ class Shapes:
             todo.extend(self._refs[ref] - seen)
         return sorted(seen)
 
+    def own(self, op) -> str:
+        """The operation's own structure, without the components it reaches."""
+        stripped = copy.deepcopy(op)
+        for key in NOT_STRUCTURE:
+            stripped.pop(key, None)
+        strip_prose(stripped)
+        return json.dumps(stripped, sort_keys=True)
+
     def of(self, op) -> str:
         """The operation with everything documentation-shaped removed.
 
@@ -195,6 +203,68 @@ def classify(before, after, base: Shapes | None = None,
     return None
 
 
+def _address_free(op):
+    """The operation with its inline path parameters' names blanked. A path
+    rename usually renames its template variables too -- PR #13 turned
+    {sub-type} into {id} -- and that is part of the address, not the shape."""
+    op = copy.deepcopy(op)
+    for param in op.get("parameters") or []:
+        if isinstance(param, dict) and param.get("in") == "path":
+            param["name"] = ""
+    return op
+
+
+def pair_moves(before, after, base: Shapes, head: Shapes) -> dict:
+    """{new key: old key} for operations that moved rather than came and went.
+
+    Operations are keyed by (method, path), so a renamed path used to arrive as
+    one `removed` and one `added`, and the KB could only drop the claims cited
+    on the old one. Paired, in order of confidence:
+
+    1. The same operationId on both sides. That is the operation's own name, so
+       it is a move even if its shape changed too.
+    2. Otherwise the same method and identical structure of the operation
+       itself (path parameter names aside, shared components not compared),
+       when exactly one removed and one added operation share it. Components
+       are left out because a move often lands with a schema edit -- PR #13
+       moved POST /api-keys/{sub-type} in the same commit that changed
+       CreateApiKeyObject -- and `previous.structure_changed` reports that. Ambiguity is left
+       as removed and added: a wrong pairing would move claims onto an
+       operation they do not describe.
+    """
+    removed = [k for k in before if k not in after]
+    added = [k for k in after if k not in before]
+    moves: dict = {}
+
+    old_by_id: dict[str, list] = {}
+    for k in removed:
+        if before[k].get("operationId"):
+            old_by_id.setdefault(before[k]["operationId"], []).append(k)
+    new_by_id: dict[str, list] = {}
+    for k in added:
+        if after[k].get("operationId"):
+            new_by_id.setdefault(after[k]["operationId"], []).append(k)
+    for op_id, olds in old_by_id.items():
+        news = new_by_id.get(op_id, [])
+        if len(olds) == 1 and len(news) == 1:
+            moves[news[0]] = olds[0]
+
+    paired_old = set(moves.values())
+    old_by_shape: dict[tuple, list] = {}
+    for k in removed:
+        if k not in paired_old:
+            old_by_shape.setdefault((k[0], base.own(_address_free(before[k]))), []).append(k)
+    new_by_shape: dict[tuple, list] = {}
+    for k in added:
+        if k not in moves:
+            new_by_shape.setdefault((k[0], head.own(_address_free(after[k]))), []).append(k)
+    for shape, olds in old_by_shape.items():
+        news = new_by_shape.get(shape, [])
+        if len(olds) == 1 and len(news) == 1:
+            moves[news[0]] = olds[0]
+    return moves
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="HEAD~1")
@@ -229,10 +299,25 @@ def main() -> int:
                 )
 
     base_shapes, head_shapes = Shapes(base_doc), Shapes(head_doc)
+    moves = pair_moves(before, after, base_shapes, head_shapes)
+    moved_from = set(moves.values())
     changes = []
     for key in sorted(set(before) | set(after)):
+        if key in moved_from:
+            continue  # reported once, under its new key
         method, path = key
-        change = classify(before.get(key), after.get(key), base_shapes, head_shapes)
+        previous = None
+        if key in moves:
+            old = moves[key]
+            change = "moved"
+            previous = {
+                "method": old[0],
+                "path": old[1],
+                "structure_changed": (base_shapes.of(_address_free(before[old]))
+                                      != head_shapes.of(_address_free(after[key]))),
+            }
+        else:
+            change = classify(before.get(key), after.get(key), base_shapes, head_shapes)
         # oasdiff saw a breaking change here; never let a classification gap
         # drop it from the payload or from breaking_change_count.
         if not change and graded.get(key):
@@ -242,21 +327,25 @@ def main() -> int:
         op = after.get(key) or before.get(key)
         prov = op.get("x-airs-provenance") or {}
         breaking = graded.get(key, [])
-        changes.append(
-            {
-                "operation_id": op.get("operationId"),
-                "method": method,
-                "path": path,
-                "change": change,
-                "breaking": bool(breaking),
-                "breaking_changes": breaking,
-                "claims": [
-                    {"id": c.get("id"), "revision": c.get("revision")}
-                    for c in prov.get("claims") or []
-                ],
-                "text_digest": prov.get("text_digest") or None,
-            }
-        )
+        if key in moves:
+            # oasdiff grades a move as the old path removed; keep that grade.
+            breaking = graded.get(moves[key], []) + breaking
+        entry = {
+            "operation_id": op.get("operationId"),
+            "method": method,
+            "path": path,
+            "change": change,
+            "breaking": bool(breaking),
+            "breaking_changes": breaking,
+            "claims": [
+                {"id": c.get("id"), "revision": c.get("revision")}
+                for c in prov.get("claims") or []
+            ],
+            "text_digest": prov.get("text_digest") or None,
+        }
+        if previous:
+            entry["previous"] = previous
+        changes.append(entry)
 
     def sha(rev):
         try:

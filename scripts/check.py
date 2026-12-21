@@ -83,10 +83,13 @@ def check_prose_came_from_the_overlay(spec) -> None:
     """
     import copy  # noqa: PLC0415
 
-    from build import apply_prose, strip_prose  # noqa: PLC0415
+    from build import apply_prose, reset_provenance, strip_prose  # noqa: PLC0415
 
     rebuilt = copy.deepcopy(spec)
     strip_prose(rebuilt)
+    # Provenance is overlay-owned too: a claim cited in openapi.yaml but not in
+    # the overlay fails here, the same as prose typed in directly.
+    reset_provenance(rebuilt)
     try:
         written = apply_prose(rebuilt)
     except (SystemExit, ValueError) as exc:
