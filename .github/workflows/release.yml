@@ -1,9 +1,15 @@
 name: Release
 
-# On push to main, verify VERSION / CHANGELOG.md / openapi.yaml info.version
-# consistency and, if v<VERSION> does not already exist as a GitHub Release,
-# tag v<VERSION> and publish a GitHub Release with that version's CHANGELOG.md
-# section plus openapi.yaml attached.
+# Two version numbers (OAS-40): API_VERSION is the API contract and is published
+# as info.version; VERSION is the document revision, published as
+# info.x-document-revision, and is what CHANGELOG.md, tags and Releases follow.
+#
+# On a pull request: both match the document, VERSION is raised when anything
+# published changed, and a breaking change (oasdiff error level) comes with a
+# major API_VERSION bump or a `Breaking (accepted): <reason>` bullet in the top
+# CHANGELOG.md section. On push to main, if v<VERSION> does not already exist as
+# a GitHub Release, tag v<VERSION> and publish a GitHub Release with that
+# version's CHANGELOG.md section plus openapi.yaml attached.
 #
 # Idempotent: re-running or pushing chore commits that do not bump VERSION
 # leaves existing releases untouched.
@@ -50,6 +56,16 @@ jobs:
       - name: Require version bump when spec or overlay files change
         if: github.event_name == 'pull_request'
         run: python scripts/changelog.py bumped "origin/${{ github.base_ref }}"
+
+      - name: Install oasdiff
+        if: github.event_name == 'pull_request'
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/oasdiff/oasdiff/main/install.sh | sh
+          oasdiff --version
+
+      - name: Breaking changes need a major API version or an acceptance
+        if: github.event_name == 'pull_request'
+        run: python scripts/changelog.py contract "origin/${{ github.base_ref }}" --require-oasdiff
 
       - name: Determine release state
         id: version

@@ -30,7 +30,8 @@ plausible, wrong description is invisible and survives review.
 | `_project/hrefs.yaml` | Docs | **The published URL of every operation's page** | Docs migration |
 | `_project/redirects.yaml` | Docs | Where a removed docs URL went. Required for every href a PR removes | Docs migration |
 | `_project/drops.yaml` | Product | What is deliberately not shipped: tags, operations, parameters | Product |
-| `VERSION` | Docs | Single source of truth for `info.version` and GitHub Releases | Release check |
+| `API_VERSION` | Engineering | **The API contract version**, published as `info.version`. Moves only when the contract does | Release check |
+| `VERSION` | Docs | The document revision, published as `info.x-document-revision`. Tags, GitHub Releases and CHANGELOG.md follow it | Release check |
 | `CHANGELOG.md` | Docs | Release history, checked against `VERSION` and used for release notes | Release check |
 | `webhooks/*.schema.json` | Both | The KB sync contract, in both directions | Both |
 | `tests/` | Engineering | Unit tests for the build, overlay, href, changelog and webhook scripts | — |
@@ -231,7 +232,8 @@ tops the overlay up with empty stubs for anything new.
 violated:
 
 - `openapi.yaml` is a valid OpenAPI document
-- **`VERSION` matches `info.version` and the top `CHANGELOG.md` section**
+- **`API_VERSION` is `info.version`; `VERSION` is `info.x-document-revision`
+  and the top `CHANGELOG.md` section**
 - **every prose field in `openapi.yaml` is what the overlay produces** — strip
   the prose, reapply the overlay, and the result has to be the document again.
   Anything typed in directly fails, because the overlay does not put it back
@@ -380,7 +382,7 @@ Three other workflows live under `.github/workflows/`:
 
 - `validate.yml` — runs `pytest -v tests/`, `scripts/check.py`, `scripts/build.py --check`, `scripts/href_stability.py` against the base revision, and `scripts/lint.py` against `.spectral-baseline.json` on every push to `main` and pull request, uploading `openapi.yaml` and the Spectral report as artifacts.
 - `breaking-changes.yml` — runs `oasdiff` on pull requests touching `openapi.yaml` and comments the breaking-change grading on the PR without blocking.
-- `release.yml` — checks `VERSION`, `CHANGELOG.md`, and `info.version` (requiring a version bump when spec or overlay files change on a PR), and on `main` tags `v<VERSION>` and publishes a GitHub Release with `openapi.yaml` attached when that tag does not yet exist.
+- `release.yml` — checks `API_VERSION`, `VERSION`, `CHANGELOG.md` and `info`. On a PR it requires a `VERSION` bump when spec or overlay files change, and fails on a breaking change unless `API_VERSION`'s major goes up or the top CHANGELOG.md section accepts it (below). On `main` it tags `v<VERSION>` and publishes a GitHub Release with `openapi.yaml` attached when that tag does not yet exist.
 
 `scripts/emit_change_event.py` classifies what moved. The distinction that
 matters to the KB is `structure_changed` versus `prose_changed`: the shape
@@ -403,8 +405,31 @@ It also grades the diff with **oasdiff**, so the payload carries a reason rather
 than a boolean — `new-required-request-parameter` and
 `api-path-removed-without-deprecation` tell the KB far more than "structure
 changed". `breaking-changes.yml` runs the same grading on pull requests and
-comments the result. Neither blocks: a breaking change is sometimes the correct
-change, and this repository is not where that is decided.
+comments the result, without blocking.
+
+### Versions
+
+Two numbers, because two things change (OAS-40):
+
+| File | Published as | Owner | Moves when |
+|---|---|---|---|
+| `API_VERSION` | `info.version` — what Mintlify shows and SDK generators read | Engineering | the API contract changes |
+| `VERSION` | `info.x-document-revision`; CHANGELOG.md, `v<VERSION>` tags, GitHub Releases | Docs | anything published changes, prose included |
+
+They used to be one number, so a prose edit bumped "the API version" and 86
+breaking changes left it where it was. `API_VERSION` started at 3.1.0, the
+value already published, so the split changed nothing a reader sees.
+
+A breaking change is sometimes the correct change, and this repository is not
+where that is decided. What it now refuses is a breaking change nobody
+decided. `scripts/changelog.py contract` runs oasdiff against the base revision
+on every PR and fails on an error-level change unless either:
+
+- the major version in `API_VERSION` goes up, or
+- the top CHANGELOG.md section has a bullet accepting it, with a reason:
+  `- **Breaking (accepted):** no SDK exists yet; agreed with GW engineering.`
+
+`API_VERSION` never goes down.
 
 ```bash
 scripts/emit_change_event.py --base HEAD~1 --head HEAD -o build/event.json
@@ -664,7 +689,8 @@ wanted.
   analytics `include_all_workspaces` and `exclude_workspace_slugs` filters must
   keep working beside it. oasdiff grades the 76 that existed before as 86
   breaking changes; the four ported since are new. The version
-  stays `3.0.0` because no SDK has been generated from the document. Nobody has
+  stayed `3.0.0` because no SDK had been generated from the document. Since
+  OAS-40 that decision would be recorded as a `Breaking (accepted)` bullet. Nobody has
   yet sent a request to confirm it. Three things a live call against the
   control plane (SCM token, `tsg_id` scope) would settle:
   - a request with no `workspace_id` is rejected

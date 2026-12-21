@@ -13,6 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import changelog  # noqa: E402
 
 
+def spec_text(api: str, revision: str, paths: str = "{}") -> str:
+    return (f"openapi: 3.0.0\ninfo:\n  title: Test\n  version: {api}\n"
+            f"  x-document-revision: {revision}\npaths: {paths}\n")
+
+
 class ParseAndValidationTests(unittest.TestCase):
     def _write_repo(
         self,
@@ -26,16 +31,17 @@ class ParseAndValidationTests(unittest.TestCase):
             "- **Baseline.** Initial release.\n"
         ),
         spec_version: str = "3.0.0",
+        spec_revision: str | None = None,
+        api_version: str = "3.0.0\n",
     ) -> tuple[Path, Path, Path]:
         v_path = tmp / "VERSION"
         c_path = tmp / "CHANGELOG.md"
         s_path = tmp / "openapi.yaml"
         v_path.write_text(version, encoding="utf-8")
+        (tmp / "API_VERSION").write_text(api_version, encoding="utf-8")
         c_path.write_text(changelog_md, encoding="utf-8")
-        s_path.write_text(
-            f"openapi: 3.0.0\ninfo:\n  title: Test\n  version: {spec_version}\npaths: {{}}\n",
-            encoding="utf-8",
-        )
+        s_path.write_text(spec_text(spec_version, spec_revision or version.strip()),
+                          encoding="utf-8")
         return v_path, c_path, s_path
 
     def test_valid_files_pass(self):
@@ -51,7 +57,7 @@ class ParseAndValidationTests(unittest.TestCase):
 
     def test_mismatched_top_changelog_heading_fails(self):
         with tempfile.TemporaryDirectory() as td:
-            v, c, s = self._write_repo(Path(td), version="3.1.0\n", spec_version="3.1.0")
+            v, c, s = self._write_repo(Path(td), version="3.1.0\n")
             problems, _, _ = changelog.validate_version_and_changelog(
                 version_path=v, changelog_path=c, spec_path=s
             )
@@ -64,6 +70,35 @@ class ParseAndValidationTests(unittest.TestCase):
                 version_path=v, changelog_path=c, spec_path=s
             )
             self.assertTrue(any("info.version" in p for p in problems), problems)
+
+    def test_mismatched_document_revision_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            v, c, s = self._write_repo(Path(td), spec_revision="2.9.0")
+            problems, _, _ = changelog.validate_version_and_changelog(
+                version_path=v, changelog_path=c, spec_path=s
+            )
+            self.assertTrue(any("x-document-revision" in p for p in problems), problems)
+
+    def test_api_version_and_document_revision_may_differ(self):
+        with tempfile.TemporaryDirectory() as td:
+            md = ("# Changelog\n\n## 3.2.0 · 21 December 2026\n\n- Prose.\n\n"
+                  "## 3.0.0 · 4 December 2026\n\nBaseline.\n")
+            v, c, s = self._write_repo(Path(td), version="3.2.0\n", changelog_md=md,
+                                       spec_version="3.0.0", api_version="3.0.0\n")
+            problems, _, ver = changelog.validate_version_and_changelog(
+                version_path=v, changelog_path=c, spec_path=s
+            )
+            self.assertEqual(problems, [])
+            self.assertEqual(ver, "3.2.0")
+
+    def test_missing_api_version_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            v, c, s = self._write_repo(Path(td))
+            (Path(td) / "API_VERSION").unlink()
+            problems, _, _ = changelog.validate_version_and_changelog(
+                version_path=v, changelog_path=c, spec_path=s
+            )
+            self.assertTrue(any("API_VERSION" in p for p in problems), problems)
 
     def test_bad_date_format_fails(self):
         with tempfile.TemporaryDirectory() as td:
@@ -145,14 +180,12 @@ class GitBumpCheckTests(unittest.TestCase):
         self._git(td, "config", "user.email", "test@example.com")
         self._git(td, "config", "user.name", "Test")
         (td / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+        (td / "API_VERSION").write_text("3.0.0\n", encoding="utf-8")
         (td / "CHANGELOG.md").write_text(
             "# Changelog\n\n## 3.0.0 · 4 December 2026\n\nBaseline.\n",
             encoding="utf-8",
         )
-        (td / "openapi.yaml").write_text(
-            "openapi: 3.0.0\ninfo:\n  title: Test\n  version: 3.0.0\npaths: {}\n",
-            encoding="utf-8",
-        )
+        (td / "openapi.yaml").write_text(spec_text("3.0.0", "3.0.0"), encoding="utf-8")
         (td / "README.md").write_text("hello\n", encoding="utf-8")
         (td / "_project").mkdir()
         (td / "_project" / "notes.md").write_text("notes\n", encoding="utf-8")
@@ -183,9 +216,7 @@ class GitBumpCheckTests(unittest.TestCase):
             td = Path(tmp)
             self._init_repo(td)
             (td / "openapi.yaml").write_text(
-                "openapi: 3.0.0\ninfo:\n  title: Test\n  version: 3.0.0\npaths:\n  /ping: {}\n",
-                encoding="utf-8",
-            )
+                spec_text("3.0.0", "3.0.0", "\n  /ping: {}"), encoding="utf-8")
             self._git(td, "add", ".")
             self._git(td, "commit", "-m", "spec change")
 
@@ -211,9 +242,7 @@ class GitBumpCheckTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (td / "openapi.yaml").write_text(
-                "openapi: 3.0.0\ninfo:\n  title: Test\n  version: 3.1.0\npaths:\n  /ping: {}\n",
-                encoding="utf-8",
-            )
+                spec_text("3.0.0", "3.1.0", "\n  /ping: {}"), encoding="utf-8")
             self._git(td, "add", ".")
             self._git(td, "commit", "-m", "spec bump")
 
@@ -226,6 +255,80 @@ class GitBumpCheckTests(unittest.TestCase):
             )
             self.assertTrue(ok, msg)
             self.assertIn("3.0.0 -> 3.1.0", msg)
+
+
+BREAK = [{"id": "api-path-removed-without-deprecation", "level": 3,
+          "operation": "GET", "path": "/ping", "text": "api path removed"}]
+
+
+class ContractCheckTests(unittest.TestCase):
+    _git = GitBumpCheckTests._git
+    _init_repo = GitBumpCheckTests._init_repo
+
+    def _contract(self, td: Path, breaking):
+        return changelog.check_contract(
+            "main", cwd=td, api_version_path=td / "API_VERSION",
+            changelog_path=td / "CHANGELOG.md", spec_path=td / "openapi.yaml",
+            breaking=breaking)
+
+    def _commit(self, td: Path, api: str, changelog_body: str = "- Removed `/ping`.") -> None:
+        (td / "API_VERSION").write_text(api + "\n", encoding="utf-8")
+        (td / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## 3.0.1 · 21 December 2026\n\n" + changelog_body
+            + "\n\n## 3.0.0 · 4 December 2026\n\nBaseline.\n", encoding="utf-8")
+        self._git(td, "add", ".")
+        self._git(td, "commit", "-m", "change")
+
+    def test_no_breaking_change_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "3.0.0")
+            ok, msg = self._contract(td, [])
+            self.assertTrue(ok, msg)
+
+    def test_breaking_change_without_major_bump_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "3.1.0")
+            ok, msg = self._contract(td, BREAK)
+            self.assertFalse(ok, msg)
+            self.assertIn("Breaking (accepted)", msg)
+            self.assertIn("/ping", msg)
+
+    def test_breaking_change_with_major_bump_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "4.0.0")
+            ok, msg = self._contract(td, BREAK)
+            self.assertTrue(ok, msg)
+
+    def test_breaking_change_accepted_in_the_changelog_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "3.0.0", "- **Breaking (accepted):** no SDK exists yet; agreed with GW eng.")
+            ok, msg = self._contract(td, BREAK)
+            self.assertTrue(ok, msg)
+
+    def test_an_empty_acceptance_does_not_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "3.0.0", "- **Breaking (accepted):**")
+            ok, msg = self._contract(td, BREAK)
+            self.assertFalse(ok, msg)
+
+    def test_api_version_cannot_go_down(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            self._init_repo(td)
+            self._commit(td, "2.9.0")
+            ok, msg = self._contract(td, [])
+            self.assertFalse(ok, msg)
+            self.assertIn("went down", msg)
 
 
 if __name__ == "__main__":

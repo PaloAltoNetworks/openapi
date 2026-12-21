@@ -559,10 +559,10 @@ def check_servers(spec) -> None:
 
 
 def check_version_and_changelog(spec) -> None:
-    """VERSION matches openapi.yaml info.version and the top CHANGELOG.md section."""
-    spec_version = str((spec.get("info") or {}).get("version", ""))
+    """API_VERSION is info.version; VERSION is info.x-document-revision and the
+    top CHANGELOG.md section."""
     problems, releases, version = changelog.validate_version_and_changelog(
-        spec_version=spec_version
+        spec_info=spec.get("info") or {}
     )
     if problems:
         fail("version & changelog", f"{len(problems)} problem(s)")
@@ -571,7 +571,8 @@ def check_version_and_changelog(spec) -> None:
         return
     report(
         "version & changelog",
-        f"VERSION {version} matches info.version and CHANGELOG.md ({len(releases)} release(s))",
+        f"API {changelog.read_api_version()} is info.version; document {version} is "
+        f"info.x-document-revision and tops CHANGELOG.md ({len(releases)} release(s))",
     )
 
 
