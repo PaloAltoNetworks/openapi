@@ -152,7 +152,11 @@ def load() -> tuple[dict[str, str], set[str]]:
 
 
 def save(hrefs: dict[str, str], pinned: set[str]) -> None:
-    HREFS.write_text(
+    HREFS.write_text(render(hrefs, pinned))
+
+
+def render(hrefs: dict[str, str], pinned: set[str]) -> str:
+    return (
         HEADER
         + yaml.safe_dump({"hrefs": hrefs}, sort_keys=False, allow_unicode=True,
                          width=100, default_flow_style=False)
