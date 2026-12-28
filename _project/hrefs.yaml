@@ -199,6 +199,7 @@ hrefs:
   DELETE /api-keys/{id}: /aigw/api-reference/api-keys/delete-api-keys-by-id
   POST /api-keys/{id}: /aigw/api-reference/api-keys/post-api-keys-by-id
   POST /api-keys/{id}/rotate: /aigw/api-reference/api-keys/post-api-keys-by-id-rotate
+  POST /api-keys/{id}/reveal: /aigw/api-reference/api-keys/post-api-keys-by-id-reveal
   POST /policies/usage-limits: /aigw/api-reference/usage-limit-policies/create-usage-limits-policy
   GET /policies/usage-limits: /aigw/api-reference/usage-limit-policies/list-usage-limits-policies
   GET /policies/usage-limits/{policyUsageLimitsId}: /aigw/api-reference/usage-limit-policies/get-usage-limits-policy

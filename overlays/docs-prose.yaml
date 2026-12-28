@@ -1195,6 +1195,14 @@ actions:
       claims: []
       origin_kind: human
       text_digest: ''
+- target: $.paths['/api-keys/{id}/reveal'].post
+  update:
+    summary: ''
+    description: ''
+    x-airs-provenance:
+      claims: []
+      origin_kind: human
+      text_digest: ''
 - target: $.paths['/policies/usage-limits'].post
   update:
     summary: ''

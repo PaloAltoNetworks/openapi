@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0 · 28 December 2026
+
+API key reveal endpoint, carried over from `Portkey-AI/openapi` #176.
+
+- **`POST /api-keys/{id}/reveal`.** Added under `API Keys` on the control plane (`/ai_gw/v2`). It returns an `ApiKeyObject` with the raw key value; `403` when the caller is not allowed to reveal the key. Descriptions are left empty, pending KB support under the grounding gate.
+- **`API_VERSION` 3.1.0 → 3.2.0.** The contract gained an operation; nothing was removed or changed.
+
 ## 3.1.1 · 21 December 2026
 
 The API contract and this document now have separate version numbers (`OAS-40`).
