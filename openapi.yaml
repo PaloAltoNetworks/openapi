@@ -6,8 +6,8 @@
 openapi: 3.0.0
 info:
   title: Prisma AIRS AI Gateway API
-  version: 3.1.0
-  x-document-revision: 3.1.1
+  version: 3.2.0
+  x-document-revision: 3.2.0
   description: ''
 servers:
 - url: https://aigw.portkey.ai/v1
@@ -7159,6 +7159,42 @@ paths:
         text_digest: ''
       x-mint:
         href: /aigw/api-reference/api-keys/post-api-keys-by-id-rotate
+    servers:
+    - url: https://api.apps.paloaltonetworks.com/ai_gw/v2
+      description: Managed
+  /api-keys/{id}/reveal:
+    post:
+      tags:
+      - API Keys
+      parameters:
+      - name: id
+        in: path
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - $ref: '#/components/parameters/WorkspaceIdQuery'
+      responses:
+        '200':
+          description: ''
+          headers:
+            Content-Type:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyObject'
+        '403':
+          description: ''
+      summary: ''
+      description: ''
+      x-airs-provenance:
+        claims: []
+        origin_kind: human
+        text_digest: ''
+      x-mint:
+        href: /aigw/api-reference/api-keys/post-api-keys-by-id-reveal
     servers:
     - url: https://api.apps.paloaltonetworks.com/ai_gw/v2
       description: Managed

@@ -473,7 +473,8 @@
             "GET /api-keys/{id}",
             "DELETE /api-keys/{id}",
             "POST /api-keys/{id}",
-            "POST /api-keys/{id}/rotate"
+            "POST /api-keys/{id}/rotate",
+            "POST /api-keys/{id}/reveal"
           ]
         },
         {
